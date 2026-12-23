@@ -224,6 +224,57 @@ def cat(catalog: None, set_now: Callable[[Any], None], client: TestClient) -> Te
     return client
 
 
+@pytest.fixture
+def mcp_url(catalog: None, set_now: Callable[[Any], None], app: FastAPI) -> Iterator[str]:
+    """The real app on a real local port (Phase 7), with the Phase 5 catalogue
+    and the clock at 13:00 IST. Do not combine it with ``client``."""
+    from tests.mcp_support import live_server
+
+    with live_server(app) as url:
+        yield url
+
+
+@pytest.fixture
+def rest(mcp_url: str) -> Iterator[Any]:
+    """REST calls to the same live server; works with the tests/*_support helpers."""
+    import httpx2
+
+    from tests.mcp_support import NO_TLS
+
+    with httpx2.Client(base_url=mcp_url, timeout=30, verify=NO_TLS) as http:
+        yield http
+
+
+@pytest.fixture
+def agent(
+    catalog: None, make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Any]:
+    """The ordering agent on a live server with a SCRIPTED model (Phase 8).
+
+    Only the language model is replaced. The agent still reaches /mcp over real HTTP with
+    the official MCP client and the user's own token. Clock: 13:00 IST.
+    """
+    import httpx2
+
+    from tests.agent_support import AgentLab, free_port
+    from tests.mcp_support import NO_TLS, live_server
+
+    # Loading the TLS trust store costs 0.35 s per client; these use plain http.
+    real_client = httpx2.AsyncClient
+    monkeypatch.setattr(
+        "app.agent.mcp_gateway.httpx2.AsyncClient",
+        lambda **options: real_client(**{"verify": NO_TLS, **options}),
+    )
+    port = free_port()
+    lab = AgentLab(make_settings(mcp_internal_url=f"http://127.0.0.1:{port}/mcp"))
+    with (
+        live_server(lab.app, port) as url,
+        httpx2.Client(base_url=url, timeout=60, verify=NO_TLS) as http,
+    ):
+        lab.http = http
+        yield lab
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     dispose_db()
     shutil.rmtree(_TEMP_DIR, ignore_errors=True)

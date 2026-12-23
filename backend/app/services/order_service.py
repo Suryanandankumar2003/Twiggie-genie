@@ -228,6 +228,38 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _profile_section(user: User) -> dict[str, Any]:
+    profile = user.profile
+    return {
+        "diet": profile.diet if profile else None,
+        "allergens": sorted(a.value for a in profile.allergens) if profile else [],
+        "untracked": sorted(profile.untracked_allergens) if profile else [],
+        "city": profile.city if profile else None,
+        "default_budget_paise": profile.default_budget_paise if profile else None,
+    }
+
+
+def _address_section(address: DeliveryAddress) -> dict[str, Any]:
+    return {
+        "id": str(address.id),
+        "line1": address.line1,
+        "line2": address.line2,
+        "city": address.city,
+        "pincode": address.pincode,
+        "lat": address.lat,
+        "lng": address.lng,
+        "source": address.location_source,
+    }
+
+
+def profile_fingerprint(user: User) -> str:
+    """Changes when anything in the profile or an address that matters to an
+    order changes. The agent uses it to drop a pending approval early; placing
+    an order still checks the digests stored with the confirmation."""
+    addresses = sorted((_address_section(a) for a in user.addresses if a.is_default), key=str)
+    return _digest([_profile_section(user), addresses])
+
+
 def _section_digests(
     cart: Cart,
     dishes: dict[str, Dish],
@@ -239,7 +271,6 @@ def _section_digests(
     """Digests of what the user previewed. Only digests are stored: no names,
     addresses or allergies end up in ``order_confirmations``."""
     items = sorted(cart.items, key=lambda i: i.dish_id)
-    profile = ctx.user.profile
     pricing = out.pricing
     sections = {
         "cart": {
@@ -282,23 +313,8 @@ def _section_digests(
                 for dish in (dishes[i.dish_id] for i in items)
             ],
         },
-        "profile": {
-            "diet": profile.diet if profile else None,
-            "allergens": sorted(a.value for a in profile.allergens) if profile else [],
-            "untracked": sorted(profile.untracked_allergens) if profile else [],
-            "city": profile.city if profile else None,
-            "default_budget_paise": profile.default_budget_paise if profile else None,
-        },
-        "address": {
-            "id": str(address.id),
-            "line1": address.line1,
-            "line2": address.line2,
-            "city": address.city,
-            "pincode": address.pincode,
-            "lat": address.lat,
-            "lng": address.lng,
-            "source": address.location_source,
-        },
+        "profile": _profile_section(ctx.user),
+        "address": _address_section(address),
     }
     return {name: _digest(value) for name, value in sections.items()}
 

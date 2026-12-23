@@ -2,7 +2,8 @@
 
 > **Status:** endpoints marked ✅ are implemented and tested (accounts,
 > profile and the eval endpoint since Phase 4; the catalogue since Phase 5;
-> the cart since Phase 6, audited in Phase 6A; orders since Phase 6B). The rest copies
+> the cart since Phase 6, audited in Phase 6A; orders since Phase 6B; the MCP
+> server since Phase 7). The rest copies
 > what the challenge requires. Request and response schemas for the other
 > endpoints and the MCP tools are added in the phase that implements them, and
 > must match the official challenge spec where it defines them. The live,
@@ -15,7 +16,7 @@
   timestamps are ISO 8601 with an explicit offset: UTC for stored events,
   IST (`+05:30`) for opening-hour moments such as `closes_at`, which are
   local wall-clock times. Both parse to the same instant in any client.
-- ✅ Auth: `Authorization: Bearer <token>` for REST, and for MCP from the MCP phase.
+- ✅ Auth: `Authorization: Bearer <token>` for REST, and for `/mcp`.
   Tokens come from `/api/auth/register`, `/api/auth/login` or
   `/api/eval/token`. A token in the URL (`?token=`) is never accepted.
 - ✅ Every request body and every catalogue query is strict: an unknown
@@ -138,22 +139,172 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/eval/tok
 Invoke-RestMethod -Uri http://localhost:8000/api/profile -Headers @{ Authorization = "Bearer $token" }
 ```
 
-## Required: remote MCP server at `/mcp`
+## ✅ Required: remote MCP server at `/mcp` (Phase 7)
 
-- Transport: Streamable HTTP, at exactly `/mcp`.
-- Auth: bearer token per user.
-- Built with the official Python MCP SDK.
+| | |
+|---|---|
+| Endpoint | `POST /mcp`, exactly this path (`GET` and `DELETE` are `405`: there is no session) |
+| Transport | Streamable HTTP, **stateless**, plain JSON responses (D-056) |
+| SDK | Official Python SDK `mcp==2.4.0`; speaks protocol `2026-07-28` and the older `initialize` handshake |
+| Auth | `Authorization: Bearer <token>` on **every** request: a token from `/api/eval/token`, `/api/auth/login` or `/api/auth/register` |
+| Origin | A browser `Origin` must be in `CORS_ORIGINS`, else `403`. Clients without an `Origin` header are not affected |
+| Body | At most 256 KiB, else `413` |
 
-| # | Tool | Purpose (schemas are added in the MCP phase) |
-|---|---|---|
-| 1 | `search_restaurants` | Find restaurants by query, cuisine, rating, price, diet, distance |
-| 2 | `get_menu` | List a restaurant's dishes with filters |
-| 3 | `add_to_cart` | Add or change dishes in the user's cart (guards apply) |
-| 4 | `view_cart` | Show the user's current cart |
-| 5 | `preview_order` | Show the final order and issue an expiring confirmation ID |
-| 6 | `place_order` | Place the order. Requires a valid confirmation ID |
-| 7 | `track_order` | Show the simulated order status and ETA |
-| 8 | `cancel_order` | Cancel an order while cancellation is allowed |
+Without a valid token (missing, malformed, forged, expired, logged out) the
+answer is `401` with `WWW-Authenticate: Bearer ...`, before any MCP message
+is read. There is no OAuth login flow: a client must be able to send a fixed
+header.
+
+### Tools
+
+Every tool acts for the user of the token. Unknown arguments are refused, so
+a `user_id` can never be passed and a misspelt filter is never ignored. The
+full JSON Schemas (input and output) come from `tools/list`.
+
+| # | Tool | Arguments (**required** in bold) | Returns |
+|---|---|---|---|
+| 1 | `search_restaurants` | `query`, `cuisine`, `city`, `diet`, `jain_only`, `veg_type`, `exclude_allergens`, `max_price`, `min_dish_rating`, `min_restaurant_rating`, `min_spice`, `max_spice`, `max_eta_minutes`, `include_closed`, `sort`, `dishes_per_restaurant` (3), `limit` (10), `offset` | Restaurants with their matching dishes |
+| 2 | `get_menu` | **`restaurant_id`**, the same dish filters, `include_unsuitable`, `sort`, `limit` (25), `offset` | Suitable dishes; others only counted |
+| 3 | `add_to_cart` | **`dish_id`**, `quantity` (1), `idempotency_key` | The cart |
+| 4 | `view_cart` | none | The cart, re-checked now |
+| 5 | `preview_order` | `max_total` | The checked order and a `confirmation_id` |
+| 6 | `place_order` | **`confirmation_id`**, `idempotency_key` | The order |
+| 7 | `track_order` | **`order_reference`** | The order with its timeline |
+| 8 | `cancel_order` | **`order_reference`**, `reason`, `idempotency_key` | The order |
+| + | `update_cart_item` | **`item_id`** and one of `quantity`, `delta`, `dish_id` (atomic replacement, optionally with `quantity`); `idempotency_key` | The cart |
+| + | `remove_cart_item` | **`item_id`** | The cart |
+| + | `clear_cart` | none | The empty cart |
+| + | `confirm_high_value_order` | **`confirmation_id`**, **`total`** | The recorded second approval |
+| + | `list_orders` | `limit` (10), `offset` | Orders, newest first |
+
+The results have the same fields as the REST responses described below
+(cart, orders, catalogue), as `structuredContent` and as the same JSON in a
+text block. The saved profile always applies; arguments only tighten it.
+
+### Placing an order: consent (D-057)
+
+```
+preview_order -> show it, ask, WAIT for the user's own "yes"
+  total ≤ ₹2,000:  place_order(confirmation_id)
+  total > ₹2,000:  ask a second question naming the exact total, WAIT
+                   -> confirm_high_value_order(confirmation_id, total)
+                   -> place_order(confirmation_id)
+```
+
+The server **enforces** that the id came from `preview_order`, belongs to
+this user, is unexpired and unused, that nothing changed since, and that the
+₹2,000 step was a separate request with the exact total. The server
+**cannot know** whether a person said yes: a bearer token and a
+confirmation id only identify the account and the previewed order. The
+server instructions and the tool descriptions therefore require clients to
+ask, and mark `place_order` as destructive so that clients can prompt.
+
+A budget can **not** be raised through MCP: only the user can, with
+`PUT /api/cart/budget-authorization` or in their profile (D-058).
+
+### Errors
+
+A refused call is a normal MCP result with `isError: true`. Its text is the
+same JSON as a REST error (without `structuredContent`, which would have to
+match the tool's output schema):
+
+```json
+{"error": {"code": "outside_delivery_city", "message": "Chaat Hub 1 is in Bengaluru, but your delivery address is in Delhi.", "details": [{"field": "dish_id", "message": "...", "type": "outside_delivery_city"}], "request_id": "782d61..."}}
+```
+
+| Code | When |
+|---|---|
+| `validation_error` | Missing, unknown or invalid argument. `details` names each field and the reason, never the value |
+| `city_not_your_delivery_city`, `unknown_cuisine`, `restaurant_not_found`, `dish_not_found` | Discovery |
+| `restaurant_closed`, `dish_unavailable`, `diet_not_allowed`, `allergen_not_allowed`, `quantity_out_of_range`, `delivery_address_required`, `outside_delivery_city`, `cart_has_other_restaurant`, `cart_too_large`, `budget_exceeded` | A rule refused the food (on add, increase, replace, preview and place) |
+| `cart_item_not_found`, `cart_empty`, `cart_conflict` (retry), `idempotency_key_reused`, `invalid_idempotency_key` | Cart |
+| `request_limit_exceeded` | The total is above `max_total` of `preview_order` |
+| `confirmation_not_found`, `confirmation_already_used`, `confirmation_invalidated`, `confirmation_expired`, `high_value_confirmation_required`, `high_value_total_mismatch`, `high_value_confirmation_not_needed`, `cart_changed`, `address_changed`, `profile_changed`, `menu_changed`, `prices_changed` | Confirmation and placement |
+| `order_not_found`, `order_not_cancellable`, `order_already_cancelled`, `order_conflict` (retry) | Orders |
+| `invalid_token` | The token was revoked while the call was starting |
+| `internal_error` | A bug on our side; quote the `request_id` |
+
+An unknown tool name is a JSON-RPC error (`-32602`), not a tool result.
+
+### Try it: MCP Inspector (PowerShell)
+
+Needs Node.js 22.19+ and a running, migrated and seeded backend.
+
+```powershell
+$body  = @{ diet = "veg"; allergens = @("peanuts"); city = "Bengaluru"; budget = 500 } | ConvertTo-Json
+$token = (Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/eval/token -ContentType "application/json" -Body $body).token
+
+# Command line (checked with Inspector 2.13.0)
+npx -y "@modelcontextprotocol/inspector@2.13.0" --cli http://localhost:8000/mcp --transport http --header "Authorization: Bearer $token" --method tools/list
+npx -y "@modelcontextprotocol/inspector@2.13.0" --cli http://localhost:8000/mcp --transport http --header "Authorization: Bearer $token" --method tools/call --tool-name search_restaurants --tool-arg query=dosa max_price=300 limit=1
+
+# Web interface: run it, add a server, and enter
+#   transport: Streamable HTTP    URL: http://localhost:8000/mcp
+#   custom header: Authorization = Bearer <the token>
+npx -y "@modelcontextprotocol/inspector@2.13.0"
+```
+
+If the web interface connects **directly** from the browser and gets a
+`403`, add the Inspector's own origin (the address in the browser bar) to
+`CORS_ORIGINS` and restart the backend.
+
+Every required tool at once, with the official Python client:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts\mcp_smoke.py                            # local
+.\.venv\Scripts\python.exe scripts\mcp_smoke.py https://your-host.example  # deployed
+```
+
+### Example client configuration
+
+The token is a secret: keep it in an environment variable or a password
+prompt, never in a committed file. It expires (evaluation: 24 h, login:
+60 min by default) and logging out revokes it.
+
+Python (official SDK):
+
+```python
+import asyncio, os
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+async def main() -> None:
+    headers = {"Authorization": f"Bearer {os.environ['TWIGGY_TOKEN']}"}
+    async with httpx2.AsyncClient(headers=headers, timeout=60) as http:
+        async with Client(streamable_http_client("http://localhost:8000/mcp", http_client=http)) as client:
+            result = await client.call_tool("search_restaurants", {"query": "dosa", "max_price": 300})
+            print(result.structured_content)
+
+asyncio.run(main())
+```
+
+Claude Code:
+
+```powershell
+claude mcp add --transport http twiggy http://localhost:8000/mcp --header "Authorization: Bearer $token"
+```
+
+VS Code (`.vscode/mcp.json`; asks for the token):
+
+```json
+{
+  "inputs": [{ "type": "promptString", "id": "twiggy-token", "description": "Twiggy token", "password": true }],
+  "servers": {
+    "twiggy": {
+      "type": "http",
+      "url": "http://localhost:8000/mcp",
+      "headers": { "Authorization": "Bearer ${input:twiggy-token}" }
+    }
+  }
+}
+```
+
+The Python client and the Inspector command line were run against the
+server. The Claude Code and VS Code examples follow those products'
+documented format but were not run. Clients that can only sign in with OAuth
+cannot connect.
 
 ## ✅ Accounts: `/api/auth/*`
 
@@ -925,7 +1076,59 @@ curl -X POST http://localhost:8000/api/orders -H "Authorization: Bearer $TOKEN" 
 curl http://localhost:8000/api/orders/TG-7KQ29XMB -H "Authorization: Bearer $TOKEN"
 ```
 
-## Other REST endpoints
+## Ordering agent (Phase 8)
 
-Agent (SSE) endpoints are documented here when the agent phase (Phase 8)
-implements them.
+All need `Authorization: Bearer`. Someone else's conversation is `404
+conversation_not_found`, like an unknown one.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/agent/conversations` | Start one (`201`: `id`, `title`, `state`, times) |
+| `GET /api/agent/conversations?limit&offset` | Your conversations, newest first |
+| `GET /api/agent/conversations/{id}` | Messages, `request_limits`, and `confirmation_request` if a preview is waiting |
+| `DELETE /api/agent/conversations/{id}` | `204` |
+| `POST /api/agent/conversations/{id}/messages` | `{"message": "..."}` (1 to 1,000 characters). Replies with SSE |
+| `POST /api/agent/conversations/{id}/confirmation` | The Confirm / Cancel button. Replies with SSE; does not use the AI model |
+
+Confirmation body: `preview_ref` (from `confirmation_request`), `decision`
+(`approve` or `decline`), `step` (`order`, the default, or `high_value`), and
+`total`, required to approve `high_value` and always checked exactly.
+
+Before the stream starts, errors are normal JSON: `401`, `404`, `409
+conversation_busy`, `422`, `429 rate_limited`, `503 agent_not_configured`.
+
+### Events
+
+`event: <name>` and one line of JSON `data:`. Lines starting with `:` are
+keep-alives. `EventSource` cannot send a POST or a token: use `fetch`.
+
+| Event | Data |
+|---|---|
+| `status` | `conversation_id`, `state`. Always first |
+| `text` | `delta`: append to the reply |
+| `tool_call` | `id`, `tool`, `label` (readable), `arguments` |
+| `tool_result` | `id`, `tool`, `ok`, `summary`, `error_code` |
+| `cart` | The cart after a change: `restaurant`, `items`, `subtotal`, `taxes`, `delivery_fee`, `total`, `budget`, `eta_minutes`, `issues` |
+| `clarification` | `question`, `options` (the question also arrives as `text`) |
+| `confirmation_request` | `step`, `preview_ref`, `total`, `requires_second_approval`, `expires_at`, `restaurant`, `items`, amounts, ETA, `address` |
+| `confirmation_reset` | `reason`: `cart_changed`, `limits_changed`, `changed`, `expired`, `declined`, or an order error code. Remove the button |
+| `order` | The placed order: `reference`, `status`, `total`, `items`, `timeline`... |
+| `error` | `code`, `message`, `retryable` |
+| `done` | `state` and `usage` (`model_calls`, `tool_calls`, tokens, `latency_ms`). Always last; everything is saved |
+
+`error` codes of the agent itself: `llm_rate_limited`, `llm_timeout`,
+`llm_unavailable`, `tools_unavailable`, `agent_gave_up`,
+`preview_not_current`, `result_unknown`, `internal_error`. Tool errors keep
+their MCP codes; the agent adds `tool_not_allowed`, `dish_not_shown`,
+`restaurant_not_shown`, `request_limit_broken`, `limit_not_loosened`,
+`cancel_not_requested`, `tool_unavailable`. With `llm_rate_limited`, the
+message says after how many minutes to try again.
+
+The easiest way to try it is `python scripts\agent_chat.py`. By hand:
+
+```powershell
+$base = "http://127.0.0.1:8000"
+$t = (Invoke-RestMethod "$base/api/eval/token" -Method Post -ContentType "application/json" -Body '{"diet":"veg","allergens":["peanuts"],"city":"Bengaluru","budget":500}').token
+$id = (Invoke-RestMethod "$base/api/agent/conversations" -Method Post -Headers @{Authorization="Bearer $t"}).id
+'{"message":"something spicy under 300"}' | curl.exe -N -X POST "$base/api/agent/conversations/$id/messages" -H "Authorization: Bearer $t" -H "Content-Type: application/json" --data-binary "@-"
+```

@@ -26,6 +26,7 @@ __all__ = [
     "CartStatus",
     "City",
     "ConfirmationStage",
+    "ConversationState",
     "Diet",
     "MessageRole",
     "OrderEventSource",
@@ -85,6 +86,16 @@ class ConfirmationStage(StrEnum):
     STANDARD = "standard"  # total <= ₹2,000: one explicit confirmation
     HIGH_VALUE_PENDING = "high_value_pending"  # > ₹2,000: needs a second confirmation
     HIGH_VALUE_CONFIRMED = "high_value_confirmed"  # second confirmation given
+
+
+class ConversationState(StrEnum):
+    """Where a conversation is in checkout (app/agent/checkout.py)."""
+
+    SHOPPING = "shopping"  # no preview is waiting
+    PREVIEW_READY = "preview_ready"  # previewed, not yet shown to the user
+    AWAITING_CONFIRMATION = "awaiting_confirmation"  # shown: waiting for a yes
+    AWAITING_HIGH_VALUE_CONFIRMATION = "awaiting_high_value_confirmation"  # second yes
+    ORDER_PLACED = "order_placed"  # checkout completed
 
 
 class MessageRole(StrEnum):

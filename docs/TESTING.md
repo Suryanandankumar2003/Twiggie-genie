@@ -9,9 +9,9 @@
 | Unit | Pytest | Pure functions, settings validation, DB helpers, dataset pipeline, safety vocabulary, money, tokens, password hashing, rate limiter, request schemas, ETA, opening hours, dish filter, pricing, cart retries, idempotency keys, order lifecycle | ✅ Phases 1–6B |
 | Integration | Pytest + real database / official dataset | REST routes, lifespan, migrations, official dataset checks, database constraints and relationships, seed, accounts/profile/eval API, catalogue API, official-catalogue oracle, cart API, cart concurrency, confirmations and idempotency, official intents vs cart and order policies, order API, order concurrency, lifecycle persistence | ✅ Phases 1–6B |
 | Security | Pytest | Attacks and misconfiguration, ZIP attacks, prompt injection, order tampering, forged/expired/revoked tokens, cross-user access, secrets in logs, catalogue text and filter bypass, cart isolation and guardrail bypass, confirmation-id attacks, the ₹2,000 rule, budget bypass, order isolation | ✅ Phases 1–6B |
-| MCP | Pytest + official MCP client | `/mcp` over Streamable HTTP with bearer tokens | MCP phase |
-| Frontend unit/component | Vitest + Testing Library + jsdom | API client, formatters, pages | ✅ Phase 1 |
-| End to end | Playwright | Real browser flows against a running stack | Frontend phase |
+| MCP | Pytest + official MCP client | `/mcp` over real Streamable HTTP with bearer tokens: discovery, all tools, attacks | ✅ Phase 7 |
+| Frontend unit/component | Vitest + Testing Library + jsdom | API client, login store, stream reader, chat, every page against a pretend backend | ✅ Phase 9 |
+| End to end | Playwright + axe | The production build in a real browser with the real backend (only the AI model is a stand-in), desktop and phone, accessibility | ✅ Phase 9 |
 | CI | GitHub Actions | Everything above, on every push and PR | ✅ configured (not yet run on GitHub) |
 
 Every feature gets tests for:
@@ -100,6 +100,7 @@ npm run test:watch    # Vitest, re-runs on save
 npm run lint          # ESLint
 npm run format:check  # Prettier
 npm run typecheck     # TypeScript
+npm run test:e2e      # Playwright (see "Web page tests")
 ```
 
 ## Dataset tests (Phase 2)
@@ -279,6 +280,98 @@ the authorization endpoint: both asserted exactly);
 its own isolation tests); `test_db_constraints.py` (fixture takes one clock
 reading, see below); `conftest.py` (order purge before deleting users).
 
+## MCP tests (Phase 7)
+
+**Nothing calls a tool function directly.** The `mcp_url` fixture runs the
+real app in a real `uvicorn` server on a free local port. `McpUser`
+(`tests/mcp_support.py`) opens a new connection with the official MCP client
+for every call. `rest` sends REST calls to the same server. Hand-made
+requests (`raw_post`) cover what the official client would never send. The
+clock is frozen for both, through the same `get_now` override.
+
+**Phase 7 inventory: 92 new tests** (1,436 + 92 = 1,528).
+
+| File | Tests | Covers |
+|---|---:|---|
+| `integration/test_mcp_protocol.py` | 57 | Discovery and the full eight-tool journey on both protocol generations (`2026-07-28` and the `initialize` handshake); strict input and typed output schemas; consent wording; nine search filters; the profile cannot be loosened; quantity, delta, removal, clear, atomic replacement; idempotency keys; 11 refused dishes (diet, Jain, declared / undeclared / untracked allergens, budget, `is_open=false`, opening hours, unavailable, other city, unknown); closing between preview and place; the ₹2,000 second approval; 16 invalid argument sets; stateless JSON at exactly `/mcp`; the Gurugram example token |
+| `security/test_mcp_security.py` | 34 | No, malformed, forged, expired, foreign and logged-out tokens on every method; token in URL or arguments; identity fields in arguments; other users' carts, orders and confirmations; a foreign session id header; 8 users at once; expired, replayed, guessed, stale confirmations; 6 simultaneous placements give one order; hostile restaurant and dish text; unknown origins; oversized and malformed bodies; no token or confirmation id in any log at DEBUG; crash hides details; restart |
+| `security/test_cors.py` | 6 (+1) | Preflight of a browser MCP client |
+
+Against a running server: `python scripts\mcp_smoke.py [url]`.
+
+## Agent tests (Phase 8)
+
+**Only the AI model is replaced.** `ScriptedLlm` (`tests/agent_support.py`) plays
+the model's side, including a hijacked model, which a real one cannot be told
+to be. HTTP, SSE, the MCP client and server, services and database are real.
+So these tests prove what the code guarantees, **not** how well the model
+understands people. That is what the live check is for.
+
+**Phase 8 inventory: 170 new tests** (1,528 + 170 = 1,698).
+
+| File | Tests | Covers |
+|---|---:|---|
+| `unit/test_agent_understanding.py`, `test_agent_checkout.py` | 59 | What is a yes, no or neither in three languages; limits read, kept, loosened only by the user; state machine; vault; tool schemas |
+| `unit/test_agent_llm.py` | 16 | The Groq adapter over a fake network: request, streaming, split tool calls, reasoning removed, rate limits waited out, errors, key never leaked |
+| `integration/test_agent_conversation.py` | 46 | Wish to tracked order; "make it two", swap, remove, show; one question; limits across turns; languages; failed, invalid and endless tool calls; timeouts; events; saved history |
+| `security/test_agent_security.py` | 49 | Hidden tools; "yes" from model or menu; unclear replies; changed cart, profile, address; expiry; ₹2,000; double clicks; lost reply; injection; isolation; leaks to browser, model, database and log |
+
+**Live check with the real model** (needs `GROQ_API_KEY` and a running
+server): `python scripts\agent_chat.py --check`.
+
+## Web page tests (Phase 9)
+
+Two kinds, because they answer different questions.
+
+**Vitest (`frontend/tests`): does each page react correctly?** The pages are
+real; the backend is a pretend one (`fakeBackend` in `tests/helpers.ts`). Each
+test states what the server answers, including things that are hard to cause
+for real: a lost answer, an expired preview, a stream that breaks. A request
+that a test did not expect makes it fail.
+
+| File | Covers |
+|---|---|
+| `tests/pages/accounts.test.tsx` | Sign-up, log in, log out, ended sessions, server messages at the right field, profile, address |
+| `tests/pages/discovery.test.tsx` | Search, filters in the address, pages, empty states, menus, hidden dishes with reasons, restaurant text shown as text |
+| `tests/pages/cart.test.tsx` | Amounts, double clicks, a lost answer, replace, remove, over budget, another restaurant, other refusals |
+| `tests/pages/orders.test.tsx` | One press for one order, the second approval, expired or changed previews, lost answers, timeline, cancelling, history |
+| `tests/pages/genie.test.tsx` | Suggestions, growing replies, tool traces without secrets, choices, the order card, outdated previews, earlier chats |
+| `tests/genie/*.test.ts` | The chat without a page: every event, broken streams, never sending twice |
+| `tests/api/*.test.ts`, `tests/utils/*.test.ts` | Requests and errors, the login store, the stream reader, filters, budget, words |
+
+**Playwright (`frontend/e2e`): does it all work together?** The production
+build in a real browser, desktop (1360 px) and phone (Pixel 7) size, with the
+**real backend**, database, `/mcp` and agent loop.
+
+| File | Covers |
+|---|---|
+| `e2e/accounts.spec.ts` | Registration, profile, address; log in and out; a token that ended elsewhere |
+| `e2e/discovery.spec.ts` | Search and filters compared with the API, a menu, night time, visitors |
+| `e2e/ordering.spec.ts` | Menu to delivered order, budget, two approvals above ₹2,000, an expired preview, cancelling |
+| `e2e/genie.spec.ts` | A whole conversation, tool traces, approvals, a lost connection, saved chats, strangers |
+| `e2e/layout.spec.ts` | Every page fits the screen (also a tablet) and passes the automatic accessibility checks in both themes; no key in the published files |
+
+Any error in the browser console fails the test. What these tests replace, and
+what they therefore do **not** prove, is in D-065: a rule-based stand-in plays
+the AI model.
+
+```powershell
+cd frontend
+npx playwright install chromium     # once
+npm run test:e2e                    # starts and stops its own servers
+npm run test:e2e -- --project=phone # one screen size
+npx playwright show-trace <path>    # what happened in a failed test
+```
+
+They use the ports 8020 and 4173, a temporary database and no API key. The
+dataset must have been prepared (see [`docs/DATASET.md`](DATASET.md)). Your
+own servers on 8000 and 5173 can keep running.
+
+**Phase 9 inventory:** 116 Vitest tests (14 before) and 18 Playwright tests,
+run at two sizes. Backend: 11 new tests (1,698 + 11 = 1,709): six for people
+who save at the same moment (`test_parallel_writes.py`), three for the message
+when the AI quota is used up, two for guessed restaurant ids.
+
 ### Finding clock-dependent bugs: the strictly-increasing clock
 
 Windows' clock (as CPython 3.12 reads it) moves in steps of about 15 ms,
@@ -336,7 +429,7 @@ Run this plugin whenever a new CHECK compares timestamps.
 | `integration/test_health.py` | `/health` 200; `/ready` 200; `/ready` 503 when DB unreachable while `/health` stays 200; request id header; OpenAPI lists both |
 | `integration/test_errors.py` | 404 / 405 / 422 / custom `AppError` all use the shared error shape |
 | `integration/test_migrations.py` | `alembic upgrade head` → `check` (models match migrations) → `downgrade base` → `upgrade head` |
-| `security/test_production_config.py` | Production rejects: dev JWT secret, short secret, SQLite, default DB passwords, missing Gemini config, `http://` public URLs, wildcard CORS, frontend origin missing from CORS. Validation errors never print secrets |
+| `security/test_production_config.py` | Production rejects: dev JWT secret, short secret, SQLite, default DB passwords, missing Groq config, `http://` public URLs, wildcard CORS, frontend origin missing from CORS. Validation errors never print secrets |
 | `security/test_cors.py` | Allowed origin gets CORS headers; unknown origin gets none; evil preflight rejected (400); credentialed CORS off |
 | `security/test_error_leakage.py` | 500s hide exception text, file paths and tracebacks; 422s don't echo submitted values |
 | `security/test_request_id.py` | Safe client request ids echoed; unsafe ones (too long, markup, spaces, `;`) replaced |
@@ -353,6 +446,35 @@ Run this plugin whenever a new CHECK compares timestamps.
 
 | Phase | Date | Command | Passed | Failed | Notes |
 |---|---|---|---|---|---|
+| 9 | 2026-12-23 | Full backend suite, SQLite, `REQUIRE_DATASET=1`, in 9 parts, final | 1,709 | 0 | 0 skipped |
+| 9 | 2026-12-23 | Full backend suite, PostgreSQL 16.9 (throwaway cluster), in 9 parts, final | 1,709 | 0 | 0 skipped |
+| 9 | 2026-12-23 | `npm test` (Vitest), final | 116 | 0 | 14 files |
+| 9 | 2026-12-23 | `npm run test:e2e -- --project=desktop`, final | 18 | 0 | Production build, real backend, rule-based model (D-065) |
+| 9 | 2026-12-23 | `npm run test:e2e -- --project=phone`, final | 16 | 0 | 2 skipped on purpose: they do not depend on the phone |
+| 9 | 2026-12-23 | Chat in the browser again after the last agent change (D-067), both sizes | 8 | 0 | |
+| 9 | 2026-12-23 | Frontend half of `scripts\check.ps1`, Windows PowerShell 5.1 | 116 + 34 | 0 | Its backend half did not change; the same tests ran in parts |
+| 9 | 2026-12-23 | `test_parallel_writes.py` before the fix (SQLite) | — | yes | `500` "database is locked" and `409` on a first look at the cart; fixed (D-066) |
+| 9 | 2026-12-23 | Accessibility checks (axe) while writing the pages | — | yes | Links shown only by colour, pale greys, missing headings; all fixed, now part of the browser tests |
+| 9 | 2026-12-23 | Temporary script: every visible button and link, desktop and phone | about 560 clicks | 1 | "Search" with an empty box did nothing; fixed, with a test |
+| 9 | 2026-12-23 | Real model (Groq, `qwen/qwen3.8-27b`) through the page, two conversations | 2 | 0 | One simulated order placed. Replies 5 to 84 s |
+| 9 | 2026-12-23 | Real model, two more requests | — | — | **Both cut short by Groq's quota.** The first had put the dish into the cart; the second opened a menu with a guessed id, which led to D-067 |
+| 8 | 2026-12-23 | After the switch to Groq: full suite, SQLite and PostgreSQL 16.9, 9 parts each, final | 1,698 on each | 0 | 0 skipped |
+| 8 | 2026-12-23 | Real model (Groq, `qwen/qwen3.8-27b`): `agent_chat.py --check` before the last fixes | 10 checks | 1 | It invented an order status; fixed and seen working in a shorter live conversation |
+| 8 | 2026-12-23 | First run of the new agent tests | 154 | 4 | 2: a refused hidden tool showed up in the trace (code fixed); 2: mistakes in the tests |
+| 8 | 2026-12-23 | Full suite, SQLite, `REQUIRE_DATASET=1`, in 8 parallel parts | 1,685 | 0 | 0 skipped |
+| 8 | 2026-12-23 | Full suite, PostgreSQL 16.9 (throwaway cluster), in 9 parts | 1,685 | 0 | 0 skipped |
+| 8 | 2026-12-23 | Agent tests again after a last change (TLS context loaded once), SQLite and PostgreSQL | 92 on each | 0 | |
+| 8 | 2026-12-23 | Migration `a41c0f6b72de` up, `check`, down, up, `check` on both databases | all | 0 | |
+| 8 | 2026-12-23 | Live server without a key: 503, SSE of the confirmation endpoint, `agent_chat.py` exit code 2 | all | 0 | |
+| 8 | 2026-12-23 | **Real Gemini** (`agent_chat.py --check`) | — | — | **Never run**: Google refused the free tier (`403`); replaced by Groq |
+| 7 | 2026-12-23 | Baseline: full suite (SQLite, `REQUIRE_DATASET=1`), before any change | 1,436 | 0 | |
+| 7 | 2026-12-23 | First run of the new MCP tests | 90 | 2 | Both were mistakes in the tests (a wrong column name; a header the HTTP client itself refuses to send) |
+| 7 | 2026-12-23 | Full suite, SQLite, `REQUIRE_DATASET=1`, in 7 parallel parts, final | 1,528 | 0 | 0 skipped |
+| 7 | 2026-12-23 | Full suite, PostgreSQL 16.9 (throwaway cluster, one database per part), final | 1,528 | 0 | 0 skipped |
+| 7 | 2026-12-23 | `scripts/mcp_smoke.py` against live `uvicorn` with the official dataset, 12:27 IST | 14 checks | 0 | Protocol 2026-07-28 |
+| 7 | 2026-12-23 | MCP Inspector 2.13.0 (`--cli`): `tools/list`, `get_menu` R001 and R007, `add_to_cart` D0001, `search_restaurants` from PowerShell | all | 0 | D0001 works for a Bengaluru user and is `outside_delivery_city` for the Gurugram example (D-051 E). R007's injected text is not returned |
+| 7 | 2026-12-23 | `ruff check .` + `ruff format --check .` | — | — | Clean, 166 files |
+| 7 | 2026-12-23 | Frontend checks | — | — | **Not re-run**: no frontend change |
 | 0 | 2026-12-22 | — | — | — | No code, no tests |
 | 1 | 2026-12-22 | `pytest --cov` (SQLite, Python 3.12.13, Windows 11) | 67 | 0 | Line coverage 95% |
 | 1 | 2026-12-22 | `npm test` (Vitest 5.1.2, Node 24.16.0) | 14 | 0 | |

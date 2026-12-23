@@ -2,7 +2,7 @@
 
 Status key: ⬜ not started · 🟨 in progress · ✅ done and tested · ⛔ blocked
 
-**Current phase: Phase 6B complete (2026-12-23): orders, confirmations, the ₹2,000 second confirmation, budget authorization, lifecycle, tracking and cancellation. Waiting for approval to start Phase 7 (MCP server). D-051 A, D, E and F still need your decisions before Phases 7–8.**
+**Current phase: Phase 9 complete (2026-12-23): the web pages for everything built so far. Waiting for approval to start Phase 10 (evaluation). Before that: a Groq plan with a larger quota or another key is needed (open issue 6), and please check that the challenge rules allow a model other than Gemini (D-062). Also open: D-058; D-051 A, D, E and F.**
 
 ## Phase plan
 
@@ -16,9 +16,9 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done and tested · ⛔ bl
 | 5 | Catalogue: restaurant and dish search, filters, menus, distance-based ETA, opening hours (Asia/Kolkata), profile-safe search | M2, M5 | ✅ |
 | 6A | Cart: endpoints, guards (diet, Jain, allergens, quantity, city, closed, budget), pricing, idempotency, confirmation invalidation; audit and fixes | M2, M5 | ✅ |
 | 6B | Orders: preview and confirmation ids, place order (re-checking every rule), ₹2,000 second confirmation, budget authorization, lifecycle, tracking, cancellation | M2, M3 groundwork, M5 | ✅ |
-| 7 | MCP server at `/mcp`: eight tools, bearer auth (the Phase 4 tokens), confirmation IDs, ₹2,000 extra confirmation | M3, M5 | ⬜ |
-| 8 | Gemini agent: manual tool calling through the MCP tools, multi-turn editing, clarifying questions, SSE streaming, tool traces, prompt-injection tests | M4, M5 | ⬜ needs Gemini API key |
-| 9 | Frontend features: auth, profile, browse, cart, chat agent, live order tracking, Playwright | M1–M4 UI | ⬜ |
+| 7 | MCP server at `/mcp`: eight tools, bearer auth (the Phase 4 tokens), confirmation IDs, ₹2,000 extra confirmation | M3, M5 | ✅ |
+| 8 | Ordering agent (Groq, D-062): manual tool calling through the MCP tools, multi-turn editing, clarifying questions, SSE streaming, tool traces, prompt-injection tests | M4, M5 | ✅ |
+| 9 | Frontend features: auth, profile, browse, cart, chat agent, live order tracking, Playwright | M1–M4 UI | ✅ |
 | 10 | Evaluation script over the official sample intents | M6 | ⬜ (intents ready) |
 | 11 | Good-to-have and bonus features, time permitting | extras | ⬜ |
 | 12 | Deployment (only with explicit approval), final docs | delivery | ⬜ |
@@ -32,6 +32,229 @@ The Phase 5 request covered discovery, menus and ETA only, so carts and
 orders became Phase 6 and every later phase moved down by one (D-037).
 The Phase 6A request then split Phase 6 into 6A (the cart) and 6B (orders);
 the later numbers stay as they are (D-043).
+
+---
+
+## Phase 9: the web pages (2026-12-23)
+
+### Done
+
+- **Audit (9.1).** Groq is called over plain HTTPS, without an SDK (D-062);
+  the model supports the tool calls we need; SSE and `/mcp` work as
+  documented. No code, script, test or CI file mentions Gemini any more, and
+  `google-genai` is gone from the virtual environment. Kept on purpose: the
+  history in these documents, `gemini_agent_backup.zip`, and two commented
+  lines in your `.env.local`. The Groq key is read by the backend only.
+- **Design (9.2).** One theme file, light and dark, an own look (a steel thali
+  on a banana leaf) with own drawings, layouts for phone, tablet and
+  desktop, notices, reusable parts.
+- **Pages (9.3–9.9).** Sign-up, log in, log out; profile and address;
+  restaurants, dishes, menus with every filter; cart page and panel; chat with
+  streamed replies, tool traces, order card and saved chats; checkout with
+  the second approval above ₹2,000; orders, tracking, cancelling. No rule is
+  copied into the browser (D-064).
+- **Tests (9.10).** Vitest for every page, Playwright with the real backend and
+  a rule-based stand-in for the model (D-065), accessibility checks, a CI job
+  and a step in `scripts\check.ps1`.
+- **No new endpoint.** The pages use the API as it was.
+- **New packages:** `@fontsource-variable/anek-latin` (the font, served by
+  us); for tests `@playwright/test`, `@axe-core/playwright`.
+
+### Backend changes, all from trying the pages
+
+1. **Bug fixed (D-066):** on SQLite, people who signed up, saved a profile or
+   logged out at the same moment could get a `500`, and a first look at the
+   cart a `409`. PostgreSQL behaves as before.
+2. When Groq's free quota is used up, the chat now says after how many minutes
+   to try again, and that ordering from the cart still works.
+3. **The agent opens only restaurants it has found (D-067).** The real model had
+   made an id out of the number in a restaurant's name. That was right by luck;
+   for a restaurant that does not exist it would have opened another one.
+4. A clearer hint for the model: do not look for a dish and a restaurant in one
+   search. It found nothing and wasted a call.
+
+### Found and fixed while testing the pages
+
+- "Try again" after a failed Confirm would have sent the text of the button to
+  the AI.
+- Unknown addresses said "Something went wrong" instead of "Page not found".
+- "Search" with an empty box did nothing; now it puts the cursor there.
+- A new chat was listed as "New chat" until its first reply was complete.
+- Accessibility: links in sentences were recognisable only by colour, some
+  greys were too pale, headings were missing or skipped a level.
+
+### Verified (actually run)
+
+| Check | Result |
+|---|---|
+| Full backend suite, SQLite, `REQUIRE_DATASET=1` | **1,709 passed, 0 failed, 0 skipped** (1,698 + 11 new), in 9 parts |
+| Full backend suite, PostgreSQL 16.9 (throwaway) | **1,709 passed, 0 failed, 0 skipped**, in 9 parts |
+| Vitest | **116 passed, 0 failed** |
+| Playwright, desktop and phone, production build | desktop **18 passed**; phone **16 passed**, 2 skipped on purpose (they do not depend on the phone) |
+| Frontend half of `scripts\check.ps1` in Windows PowerShell 5.1, with its new browser step | passed (116 Vitest, 34 Playwright) |
+| `tsc`, ESLint, Prettier, `ruff check`, `ruff format --check` | clean |
+| Production build | OK; largest files 318 kB (React) and 144 kB |
+| A temporary script clicked every visible button and link, also in menus and dialogs, on desktop and phone (about 560 clicks) | one did nothing (the empty search, fixed) |
+| **Real Groq model through the page:** a Hinglish search with a limit, "pehla wala do kar do", a suggestion, the order card, one simulated order placed | worked; replies took 5 to 84 s, mostly waiting for the free plan's limit per minute |
+
+### Not verified
+
+- **More conversations with the real model.** Groq's free quota ran out in the
+  last two; it asked for waits of 14 and 17 minutes. The browser tests say
+  nothing about how well a model understands people.
+- Backend change 3 (no guessed restaurants) with the real model: only with a
+  scripted one. Changes 2 and 4 were seen working with the real model.
+- The second approval above ₹2,000 **with the real model** (tested with the
+  stand-in; the approval itself never involves a model).
+- Other browsers than Chromium; real phones; a screen reader.
+- The new CI job and PostgreSQL 17 (no GitHub remote yet); Docker images.
+
+### Known limitations
+
+- The login lasts 60 minutes, then the page asks to log in again (no refresh
+  tokens, D-031).
+- The token is in `localStorage` (D-063 explains why and what protects it).
+- "Use my location" needs `https` or `localhost`: a rule of browsers.
+- The dataset has no pictures, so dishes have drawings by kind of food.
+
+---
+
+## Phase 8, second part: Groq instead of Gemini (2026-12-23)
+
+Google refused the free tier for the user's project, so the user chose Groq
+(D-062). Where the older section below says Gemini, read Groq.
+
+- `llm.py` rewritten for Groq; `google-genai` removed, `httpx2` pinned
+  (it was already installed for MCP). Settings: `GROQ_API_KEY`, `GROQ_MODEL`.
+- Found by talking to the real model, then fixed: "the first one" added the
+  wrong dish; an invented order status; replies in the wrong language;
+  garbled tool calls repeated up to 8 times; token usage counted twice;
+  requests too big for the free plan.
+
+| Check | Result |
+|---|---|
+| Full suite, SQLite and PostgreSQL 16.9, final | **1,698 passed, 0 failed** on each (170 agent tests) |
+| `agent_chat.py --check`, Qwen, before the last fixes | all but one check passed; the failure (invented order status) was then fixed |
+| Shorter live conversations after the fixes (Hinglish order, tracking in English and Hindi, cart) | worked as intended |
+| `agent_chat.py --check` in full after the last fixes | **not run again**, to save the daily quota |
+
+**Limits:** replies took 2 to 98 s before the requests were made smaller, and
+up to about 60 s after it, because the free plan allows 8,000 tokens a
+minute. About 100 model requests a day for **all** users together: not enough
+for judges or for the Phase 10 evaluation. A backup of the Gemini version is
+in `gemini_agent_backup.zip` (local only, ignored by Git).
+
+---
+
+## Phase 8, first part: the agent (2026-12-23)
+
+### Done
+
+- **`app/agent/`**: a manual tool-calling loop on `google-genai==3.12.0`
+  that reaches our own `/mcp` with the official MCP client and the user's
+  token (D-059). No new dependency. Key and model stay on the server.
+- **Approval by code (D-060):** `place_order` and `confirm_high_value_order`
+  are never offered to Gemini. Preview always first; a second approval above
+  ₹2,000; approvals end when cart, limits, profile or address change.
+- **Request limits by code (D-061):** total, ETA, diet and allergens are kept
+  across turns, added to every search, checked before the preview, and
+  loosened only by the user's latest message.
+- **`/api/agent`**: conversations, messages and confirmation; SSE with 11
+  event types (`docs/API_CONTRACT.md`). English, Hindi and Hinglish.
+- **Migration `a41c0f6b72de`:** `state`, `context`, `busy_until` on
+  `conversations`.
+- `scripts/agent_chat.py`: chat in a terminal, `--models`, `--check`.
+- Small changes: `.env.local` is read too; `profile_fingerprint` in
+  `order_service`; `agent_messages` rate limit; five `AGENT_*` settings.
+- **`.env.example` restored:** it had been renamed to `.env.local`, but the
+  README and a test need it. `.env.local` was not changed.
+
+### Verified (actually run)
+
+| Check | Result |
+|---|---|
+| Full suite, SQLite, `REQUIRE_DATASET=1` | **1,685 passed, 0 failed, 0 skipped** (1,528 + 157 new) |
+| Full suite, PostgreSQL 16.9 (throwaway) | **1,685 passed, 0 failed, 0 skipped** |
+| Agent tests again after a last small change (TLS context loaded once) | SQLite: 92 passed; PostgreSQL: 92 passed |
+| Migration up / check / down / up on both databases | OK, no new operations |
+| Live server without a key | `503 agent_not_configured`; confirmation endpoint streams |
+| `ruff check`, `ruff format --check` | clean (186 files) |
+
+### Not verified
+
+- **The real Gemini** (at that time). `GEMINI_API_KEY` and `GEMINI_MODEL` were empty. How
+  well a model follows the prompt (asking versus acting, "less spicy", Hindi)
+  is unknown until `agent_chat.py --check` runs. The tests prove the safety
+  rules with a scripted model, nothing about understanding.
+- Streaming through a hosting proxy (Phase 12); PostgreSQL 17; CI.
+- Frontend checks: not re-run, nothing changed there.
+- `backend\twiggy_dev.db` was not touched: it needs `alembic upgrade head`.
+
+### Known limitations
+
+- Run **one worker**: confirmation ids live in memory (a restart only means
+  the user is asked again).
+- `MCP_INTERNAL_URL` must match the server's real port.
+- Limits in unusual wording depend on Gemini calling `set_request_limits`.
+  The saved profile is enforced regardless.
+- "ok" alone is not accepted as approval (deliberate).
+- What users type goes to Groq, under the terms of the key you use.
+
+---
+
+## Phase 7: MCP server (2026-12-23)
+
+A real Streamable HTTP MCP server at exactly `/mcp`, on the existing
+services. No agent code was written; no schema change; no new dependency.
+
+### Done
+
+- **`mcp==2.4.0` kept.** Its source was read first (version 2 differs from
+  older documentation).
+- **13 tools:** the eight required names, plus `update_cart_item`
+  (quantity, delta, atomic replacement), `remove_cart_item`, `clear_cart`,
+  `confirm_high_value_order`, `list_orders`. Strict typed inputs, output
+  schemas, documented errors (`docs/API_CONTRACT.md`).
+- **Auth:** the Phase 4 tokens, checked on every request with the same
+  `user_from_token`. Evaluation tokens work directly. Stateless: there is no
+  session to confuse (D-056).
+- **Consent (D-057):** required by instructions, descriptions and
+  `next_step`; the server states that a token or id is not proof of it.
+- **No tool can raise a budget (D-058).**
+- `scripts/mcp_smoke.py` checks a local or deployed server.
+- Small changes to existing code: `main.py` (mounts `/mcp`, MCP headers in
+  CORS), `errors.py` (validation details as a shared function),
+  `db/session.py` (`session_scope`).
+
+### Verified (actually run)
+
+| Check | Result |
+|---|---|
+| Baseline before changes (SQLite) | 1,436 passed |
+| Full suite, SQLite, `REQUIRE_DATASET=1`, final | **1,528 passed, 0 failed, 0 skipped** (1,436 + 92 new) |
+| Full suite, PostgreSQL 16.9 (throwaway), final | **1,528 passed, 0 failed, 0 skipped** |
+| Protocol level: real HTTP to a live server, official MCP client plus hand-made requests | 90 of the new tests; both protocol generations |
+| `mcp_smoke.py`, live server, official dataset | all 14 checks passed |
+| MCP Inspector 2.13.0 command line, incl. the documented PowerShell | works |
+| `ruff check`, `ruff format --check` | clean (166 files) |
+
+### Not verified
+
+- The Inspector **web interface**, Claude Code and VS Code configurations
+  (documented, not run).
+- `/mcp` behind a hosting proxy (Phase 12), PostgreSQL 17, CI (never run).
+- Frontend checks: not re-run, nothing changed there.
+- Your `backend\twiggy_dev.db` was not touched.
+
+### Known limitations
+
+- The server cannot know whether a human approved an order (D-057).
+- `/mcp` has no rate limit of its own; tokens are needed for every call.
+- Clients that only support OAuth sign-in cannot connect.
+- The sample evaluation token (Gurugram → Delhi) cannot add D0001, a
+  Bengaluru dish (D-051 E, still open).
+- Search compares the dish price with the budget, the cart the payable total
+  (D-051 F, still open). The tool descriptions say so.
 
 ---
 
@@ -455,10 +678,9 @@ Recommendations are in D-051.
   one worker each counts separately, and a restart resets them.
 - Eval users accumulate in the database; a clean-up job for old eval users
   belongs to deployment (Phase 11).
-- On **SQLite only**, two sign-ups with the same email at exactly the same
-  moment can give the loser a `500 database is locked` (SQLite's WAL
-  snapshot rule) instead of `409`. PostgreSQL gives `409`, which is tested
-  through the database's UNIQUE constraint.
+- ~~On SQLite, two sign-ups with the same email at exactly the same moment can
+  give the loser a `500 database is locked` instead of `409`.~~ Fixed in
+  Phase 9 (D-066).
 - One delivery address per user (D-036). The table already supports more.
 - There is no password reset or email verification: there is no email
   service, and adding one would be a new external dependency.
@@ -752,22 +974,24 @@ postgres:17.12-alpine. Actions: checkout@v7, setup-python@v7, setup-node@v7.
    official dataset (120 restaurants, 3,000 dishes, 40 intents) is fetched
    and verified by script. The official problem statement itself is still
    not in the repo (the brief in `AGENTS.md` is what we work from).
-2. **`mcp` 2.x and `google-genai` 3.x are new major versions,** newer than
-   the assistant's training data. Their APIs must be read from the installed
-   source before the MCP and agent phases, not assumed.
+2. ~~`mcp` 2.x and `google-genai` 3.x are new major versions.~~ Done: `mcp`
+   was read from its source before Phase 7, `google-genai` was removed (D-062).
 3. **Python 3.12 is not installed system-wide.** The project venv uses a
    `uv`-managed Python 3.12.13, which is enough to work. Option B in the README
    needs a system install.
 4. **Docker is not installed,** so PostgreSQL and the images are verified
    only by CI.
 5. **No GitHub remote yet,** so CI has never actually run.
-6. **Gemini API key** is needed for the agent phase (local `.env` only).
+6. **AI quota (blocks Phase 10):** Groq's free plan is too small and too slow
+   for judging and for the evaluation (D-062). In Phase 9 one reply took 84 s,
+   and a few conversations used up the quota. Decide on a paid plan or another
+   key before then.
 7. **Hosting choice is undecided** (D-006). It must stay live until
    31 Jan 2027 at no cost unless you approve spending.
-8. **Time:** the deadline is 27 Dec 2026, 11:59 PM IST (4 days) and 6 phases
-   remain (7 to 12).
-9. **Minor:** the frontend bundle is 478 kB because of MUI and React Router.
-   Code-splitting can come later if needed.
+8. **Time:** the deadline is 27 Dec 2026, 11:59 PM IST (4 days) and 3 phases
+   remain (10 to 12).
+9. ~~The frontend bundle is 478 kB.~~ Split in Phase 9: every page is
+   downloaded when it is first opened.
 10. **Dataset design questions for later phases:**
     - ~~Is the default budget a hard limit, or can an explicit order (intent 5)
       exceed it after confirmation?~~ Hard, with an explicit per-order
@@ -806,8 +1030,6 @@ postgres:17.12-alpine. Actions: checkout@v7, setup-python@v7, setup-node@v7.
 15. ~~**Phase 6B requirements from the audit**~~: done. `place_order`
     re-checks every rule under the cart lock (D-049, D-052) and every row's
     timestamps come from one clock reading or are clamped (D-050).
-16. **Phase 7 (MCP) inputs from Phase 6B:** the eight tools can call
-    `order_service` directly. Open design choices for you: how the second
-    confirmation and the budget authorization are exposed through MCP
-    (extra parameters or extra tools; the eight mandatory tools must stay
-    as named).
+16. ~~**Phase 7 (MCP) inputs from Phase 6B**~~: done. The second approval is
+    the extra tool `confirm_high_value_order`; the budget authorization is
+    **not** exposed (D-058, please confirm).

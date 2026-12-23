@@ -23,10 +23,10 @@ in services. The same rule then applies whether a request comes from the
 browser, the web agent or an external MCP client.
 
 ## D-003 — The web agent calls our own `/mcp` with the official MCP client
-**Status:** Proposed (Phase 7)
+**Status:** Accepted (implemented in Phase 8, `app/agent/mcp_gateway.py`)
 
 M4 says conversational ordering must go "through the same MCP tools". The
-plan is for the Gemini agent loop to open an MCP client session (official SDK)
+plan is for the agent loop to open an MCP client session (official SDK)
 to our own `/mcp` endpoint using the logged-in user's bearer token. The agent
 then gets exactly what an external client gets: the same tools, the same auth
 and the same guards. The cost is one extra local HTTP hop per tool call,
@@ -58,11 +58,13 @@ available until 31 Jan 2027. No paid resources will be created without your
 explicit approval. Options will be compared when Phase 11 starts.
 
 ## D-007 — Gemini model selection
-**Status:** Open (Phase 7)
+**Status:** Superseded by D-062 (Groq)
 
-The model name comes from an environment variable (rule 22). A default is
-picked in Phase 7, after checking which models your API key can use and what
-they cost.
+The model name comes from `GEMINI_MODEL` (rule 22). There is no default in
+the code: which models a key may use, and their price, depends on the key.
+`python scripts/agent_chat.py --models` lists them, and `--check` tests the
+chosen one in real conversations. Without a key or model the agent answers
+`503`; it never pretends.
 
 ## D-008 — SQLite for local development, PostgreSQL for production
 **Status:** Accepted (Phase 1, at the user's request)
@@ -809,3 +811,196 @@ migration (a test compares the two lists). Its downgrade refuses to run
 while any row uses `accepted`, because status history is append-only and
 must not be rewritten silently.
 
+## D-056 — MCP: official low-level server, stateless, JSON responses
+**Status:** Accepted (Phase 7)
+
+- **`mcp==2.4.0` is kept**; its source was read and no incompatibility found.
+- **The SDK's low-level `Server`, not `MCPServer`.** `MCPServer` builds the
+  argument model from a function signature and silently ignores unknown
+  arguments. Here `exclude_alergens` (a typo) or `user_id` must be refused.
+  Both classes are part of the official SDK and use the same transport.
+- **Stateless Streamable HTTP.** Each request is authenticated and served on
+  its own. A stored session would have to be tied to a user, expired and
+  shared between workers. Cost: the server cannot push messages, which no
+  tool needs (`GET /mcp` is `405`).
+- **JSON responses, not SSE**, for the same reason; proxies cannot buffer or
+  cut a stream. Streaming to the browser belongs to the agent (Phase 8).
+- **No OAuth metadata.** We have no authorization server, so none is
+  advertised. Clients send the bearer header themselves.
+- **Origin is checked against `CORS_ORIGINS`** as the MCP specification
+  asks. The `Host` header is not checked: it depends on the hosting proxy,
+  and access needs a bearer token, which browsers never add by themselves.
+- **Errors are text only**, without `structuredContent`: strict clients
+  validate that against the tool's output schema and would hide the error.
+
+## D-057 — Consent: what the server enforces and what it only asks for
+**Status:** Accepted (Phase 7)
+
+Enforced: `place_order` needs an unexpired, unused id from `preview_order`
+of the same user and an unchanged cart, profile, address, menu and price;
+above ₹2,000 also a separate `confirm_high_value_order` call with the exact
+total. Asked for: the server instructions, the tool descriptions and
+`next_step` tell clients to show the preview and wait for the user's reply.
+
+Neither the token nor the id proves that a person agreed, since the client
+receives both by itself. We state this instead of naming a field
+`user_confirmed`, which a model would simply set to true. MCP elicitation
+(the server asking the user through the client) could be added later, but it
+is optional for clients and also relies on the client being honest.
+
+## D-058 — No MCP tool can raise a budget
+**Status:** Accepted for now (Phase 7); **please confirm**
+
+`PUT /api/cart/budget-authorization` (D-053) has no MCP tool. The budget
+protects the user from the AI client; a tool that lets the same client raise
+it would turn a code-level rule back into a prompt-level one.
+Consequence: official intent 5 (₹400 budget, ten portions) ends with
+`budget_exceeded` in an external MCP client until the user authorizes the
+amount in Twiggy. The Phase 8 chat can offer that as a button the user
+clicks. Alternative: an `authorize_order_budget` tool (about 15 lines).
+
+## D-059 — The agent loop: manual, bounded, over `/mcp`
+**Status:** Accepted (Phase 8)
+
+- The model only requests calls; our loop checks and runs them. Tool schemas
+  come from `/mcp`'s own `tools/list`, reduced to the allowlist.
+- Bounds per message: 8 model calls (the last without tools), 6 calls per
+  round, 5 failures, 15 s per tool, 2 garbled answers, 45 s per model request, 120 s in total,
+  20 messages per minute per user.
+- Reads and calls with an idempotency key are retried once; nothing else is.
+- Old tool results are not replayed to the model. It gets the current cart,
+  limits and shown dishes instead: cheaper, and never out of date.
+- A turn is a background task with a lease in the database, so a closed
+  browser cannot interrupt an order halfway.
+
+## D-060 — Approval is decided by code, never by the model
+**Status:** Accepted (Phase 8)
+
+- `place_order` and `confirm_high_value_order` are not offered to the model.
+- Approval is (a) a message that is nothing but a clear yes, directly after
+  the approval question, or (b) the authenticated confirmation endpoint with
+  the `preview_ref`, the step and, for step two, the exact total.
+- Unclear means no. "ok" alone is not a yes; the cost is one more message.
+- Confirmation ids stay in process memory. After a restart, or with several
+  workers, the user is asked again. So run one worker (already advised for
+  rate limits, D-032).
+
+## D-061 — Request limits are stored and enforced by code
+**Status:** Accepted (Phase 8)
+
+- Rules read common phrases in English, Hindi and Hinglish; the model can add
+  what they missed with `set_request_limits`. Both can tighten; loosening
+  needs the user's latest message to say so.
+- "Under 300" limits the **payable total** (as D-051 D and F ask); searches
+  use it as the highest dish price, so a shown dish can still exceed the
+  total with tax and delivery. The preview is then refused with the reason.
+- The total and ETA limits end with the order; diet and allergens stay for
+  the conversation. This covers finding C of D-051 for the web agent.
+- The agent cannot raise the profile budget (D-058). The Phase 9 page can
+  offer the existing `PUT /api/cart/budget-authorization` as a button.
+
+## D-062 — Groq instead of Gemini
+**Status:** Accepted (2026-12-23, the user's decision). ⚠ **Check that the
+challenge rules allow it:** the brief named Gemini.
+
+Google refused the free tier for the user's project (`403`, "free tier is not
+available for this project"). Groq gives free access without that problem.
+
+- **Model:** `qwen/qwen3.8-27b` (`GROQ_MODEL`). Compared live with
+  `openai/gpt-oss-120b`, which was faster but answered English messages in
+  Hindi and failed a Hinglish order. Groq labels the Qwen model "Preview".
+- **No SDK:** one HTTP request format, sent with the `httpx2` client that MCP
+  already needs. `google-genai` was removed.
+- **Free limits, read from the account:** 8,000 tokens a minute, 100 requests
+  a day (and 200,000 tokens a day by Groq's table), **shared by all users**.
+  So requests were made smaller (about 5,000 to about 3,000 tokens), and the
+  agent waits when Groq asks it to, at most twice, 60 s each.
+- **Not enough for judging or the evaluation:** about 40 messages a day.
+  Decide before Phase 10: Groq's paid plan, or another key.
+- **Lessons from the real model, now fixed in code:** "the first one" follows
+  the order the user saw (`order_as_listed`); a garbled answer is retried at
+  most twice.
+
+## D-063 — Where the browser keeps the login token
+**Status:** Accepted (Phase 9)
+
+The token is kept in `localStorage`, so a reload or a second tab stays logged
+in. The risk: a script injected into our page could read it. What we do
+about that risk:
+
+- **No injected scripts.** React writes text, never HTML; no component uses
+  `dangerouslySetInnerHTML`, and the genie's `**bold**` is parsed into
+  elements by us (`RichText.tsx`).
+- **A content security policy** in the built page: scripts only from our own
+  site, data only from our own API. An injected script would not run, and
+  could not send the token anywhere else. The dev server has none, because
+  hot reloading needs inline scripts.
+- **A short life.** A token ends after 60 minutes, and logging out ends every
+  token of the user on the server (D-031).
+
+The usual alternative, an `HttpOnly` cookie, hides the token from scripts, but
+needs protection against forged requests (CSRF) and one shared domain for
+page and API, which free hosting rarely offers. The API and `/mcp` would then
+also need two ways to log in. Worth another look if both ever share a domain.
+
+## D-064 — The page never decides, and never repeats a message by itself
+**Status:** Accepted (Phase 9)
+
+- **The page shows what the server says.** Prices, ETA, whether a dish suits
+  you, whether a cart can be ordered or an order cancelled: all of it comes
+  from the API. No rule is copied into the browser, where it could differ.
+- **Cart changes and orders are safe to repeat**, because they carry an
+  `Idempotency-Key`. After a lost answer the cart is asked once more with the
+  same key; for an order, the user presses the button again, same key.
+- **Chat messages are not.** Sending "add one more" twice adds two. When the
+  stream breaks, the page therefore asks for the saved conversation every
+  three seconds (the server finishes the turn anyway, D-059). Only if the
+  message never arrived does it offer "Try again", which is the user's click.
+- **Buttons are locked while a change is being saved**, so a double click is
+  one change. The two approvals above ₹2,000 are different buttons with a tick
+  box in between, so a double click cannot give both.
+
+## D-065 — Browser tests use the real backend and a rule-based model
+**Status:** Accepted (Phase 9)
+
+Playwright tests the production build with the real backend
+(`backend/tests/e2e_server.py`): real database, `/mcp`, agent loop and
+safety rules. Three things are replaced, only there: the database is a
+temporary file, every test user has an own clock (starting at 13:00 IST, so
+that tests also pass at night), and `RuleModel` stands in for the AI model.
+
+Why not the real model: about 100 free requests a day would be used up after
+one or two runs, and a test must give the same result every time. **What this
+does not prove:** how well a real model understands people. That is what
+`scripts/agent_chat.py --check` is for, and later the evaluation (Phase 10).
+The app itself has no fake mode: without a key, the chat answers
+`503 agent_not_configured`.
+
+## D-066 — SQLite: take the write lock before reading
+**Status:** Accepted (Phase 9). A bug fix; PostgreSQL behaves as before.
+
+Found while testing the pages: when two people signed up, saved a profile or
+logged out at the same moment, one of them could get a `500` ("database is
+locked"), and a new user's first look at the cart could fail with `409`.
+
+SQLite lets a transaction that has already *read* start *writing* only if
+nobody else has written since. `begin_change()` in `app/db/session.py` ends
+the read, takes the write lock, and lets the request read again. Services call
+it before they change something. On PostgreSQL it does nothing.
+`tests/integration/test_parallel_writes.py` failed on SQLite before the fix;
+it now passes on SQLite and on PostgreSQL.
+
+## D-067 — The agent opens only restaurants it has found
+**Status:** Accepted (Phase 9)
+
+Found with the real model: asked for a dish "from Sweet Corner 85", it opened
+the menu of `R085` without searching. In this dataset the number in every
+restaurant's name equals its id, so such a guess always opens *something*. For
+"Spice House 7" (official intent 6, a restaurant that does not exist) it would
+open "Dosa Junction 7".
+
+So `get_menu` needs an id from a search in this conversation, from the cart,
+or typed by the user; otherwise the model is told to search
+(`restaurant_not_shown`). Dishes already had the same rule
+(`dish_not_shown`). It applies to our own agent only: other MCP clients may
+open any restaurant.

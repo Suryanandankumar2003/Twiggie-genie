@@ -62,6 +62,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.db.session import begin_change
 from app.domain.dietary import suitable_diets
 from app.domain.dish_filter import DishCriteria, dish_rejection_reasons
 from app.domain.eta import (
@@ -928,6 +929,7 @@ def get_cart(session: Session, user: User, settings: Settings, now: datetime) ->
     def attempt() -> Cart:
         cart = session.scalars(_active_cart_query(user.id)).one_or_none()
         if cart is None:
+            begin_change(session)
             cart = Cart(user_id=user.id, status=CartStatus.ACTIVE)
             session.add(cart)
             session.commit()  # a racing request may win: IntegrityError -> retry

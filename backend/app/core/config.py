@@ -6,7 +6,7 @@ How it works
 order:
 
 1. real environment variables (for example ``$env:APP_ENV = "test"``);
-2. the ``.env`` file in the repository root (local development only);
+2. the ``.env.local`` or ``.env`` file in the repository root (local development only);
 3. the defaults written below.
 
 The defaults are safe for **local development only**. When
@@ -55,7 +55,8 @@ class AppEnv(StrEnum):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=REPO_ROOT / ".env",
+        # .env.local wins over .env; both are git-ignored.
+        env_file=(REPO_ROOT / ".env", REPO_ROOT / ".env.local"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -120,8 +121,19 @@ class Settings(BaseSettings):
     idempotency_ttl_hours: int = Field(default=24, ge=1, le=168)
 
     # --- LLM (server-side only; never sent to the browser) -----------------
-    gemini_api_key: SecretStr = SecretStr("")
-    gemini_model: str = ""
+    # The agent uses Groq (D-062). The model must support tool calling.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = "qwen/qwen3.8-27b"
+
+    # --- The ordering agent (Phase 8, D-059) --------------------------------
+    # Model calls per user message; the last one may not call tools.
+    agent_max_steps: int = Field(default=8, ge=2, le=20)
+    agent_llm_timeout_seconds: int = Field(default=45, ge=5, le=300)
+    agent_tool_timeout_seconds: int = Field(default=15, ge=1, le=60)
+    # Everything the model may do for one user message, together.
+    agent_turn_timeout_seconds: int = Field(default=120, ge=10, le=600)
+    # Per user, because every message costs tokens.
+    agent_messages_per_minute: int = Field(default=20, ge=1, le=10_000)
 
     # --- URLs --------------------------------------------------------------
     frontend_url: str = "http://localhost:5173"
@@ -250,10 +262,10 @@ class Settings(BaseSettings):
         elif (db_url.password or "") in WEAK_DATABASE_PASSWORDS:
             problems.append("DATABASE_URL uses a missing or default database password")
 
-        if not self.gemini_api_key.get_secret_value():
-            problems.append("GEMINI_API_KEY is required")
-        if not self.gemini_model:
-            problems.append("GEMINI_MODEL is required")
+        if not self.groq_api_key.get_secret_value():
+            problems.append("GROQ_API_KEY is required")
+        if not self.groq_model:
+            problems.append("GROQ_MODEL is required")
 
         if not self.cors_origins:
             problems.append("CORS_ORIGINS must list at least one origin")
