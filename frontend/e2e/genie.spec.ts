@@ -112,6 +112,31 @@ test('two approvals above ₹2,000, also in the chat', async ({ page }) => {
   expect(received.join()).not.toContain('tgc_')
 })
 
+test('an order above the budget needs the user, and the button changes only this order', async ({
+  page,
+}) => {
+  const shopper = await logInNewUser(page, { default_budget: 200 })
+  const [dish] = await findDishes(shopper)
+  await page.goto('/genie')
+  await page.getByRole('textbox').fill(`order five ${dish.name} from ${dish.restaurant.name}`)
+  await page.getByRole('textbox').press('Enter')
+
+  const card = page.getByRole('region', { name: 'This goes above your budget' })
+  await expect(card).toContainText('Your budget is ₹200.')
+  expect((await shopper.get('/api/cart')).items).toEqual([])
+
+  await card.getByRole('button', { name: /^Allow up to/ }).click()
+  await expect(page.getByRole('region', { name: 'Order preview' })).toContainText(
+    `5 × ${dish.name}`,
+  )
+  // Allowing an amount is not the approval of the order.
+  expect((await shopper.get('/api/orders')).orders).toEqual([])
+  await page.getByRole('button', { name: /^Place order for/ }).click()
+  await expect(page.getByText(/^Order TG-\w+ is placed$/)).toBeVisible()
+  expect((await shopper.get('/api/cart')).budget.limit).toBe(200)
+  expect((await shopper.get('/api/profile')).default_budget).toBe(200)
+})
+
 test('questions, trouble and a lost connection', async ({ page }) => {
   const shopper = await logInNewUser(page)
   await page.goto('/genie')

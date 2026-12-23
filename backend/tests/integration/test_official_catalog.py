@@ -31,6 +31,7 @@ from app.services.auth_service import user_from_token
 from app.services.catalog_seed import seed_catalog
 from app.services.eval_service import create_eval_user_token
 from app.utils.time import IST
+from evaluation.catalogue import load_catalogue
 
 _present = all((RAW_DIR / name).is_file() for name in EXPECTED_FILE_SHA256)
 if not _present and os.environ.get("REQUIRE_DATASET") == "1":
@@ -84,6 +85,7 @@ def _oracle_dish_ids(dataset: CanonicalDataset, profile: dict, now: datetime) ->
     assert not words.unsupported, profile
     allergies = {a.value for a in words.canonical}
     budget = request.budget
+    prices = load_catalogue()  # adds GST and delivery with its own arithmetic
     found = set()
     for dish in dataset.dishes:
         restaurant = restaurants[dish.restaurant_id]
@@ -93,7 +95,7 @@ def _oracle_dish_ids(dataset: CanonicalDataset, profile: dict, now: datetime) ->
             continue
         if allergies and (dish.allergens is None or allergies & set(dish.allergens)):
             continue
-        if budget is not None and dish.price > budget:
+        if budget is not None and prices.payable([(prices.dishes[dish.id], 1)]) > budget:
             continue
         found.add(dish.id)
     return found

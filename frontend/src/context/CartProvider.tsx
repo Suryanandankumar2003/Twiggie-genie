@@ -139,6 +139,7 @@ export default function CartProvider({ children }: { children: ReactNode }) {
       removeItem: (item) => attempt((key) => cartApi.removeItem(item.id, key)),
       clear: () => attempt((key) => cartApi.clearCart(key)),
       askForBudget: (reason) => setQuestion({ about: 'budget', message: reason }),
+      allowBudget: (maxTotal) => attempt((key) => cartApi.authorizeBudget(maxTotal, key)),
       revokeBudget: () => attempt((key) => cartApi.revokeBudget(key)),
     }),
     [cart, error, busy, refresh, attempt],

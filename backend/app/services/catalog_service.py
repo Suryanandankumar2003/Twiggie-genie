@@ -7,15 +7,19 @@ How a search works (``search_restaurants`` / ``search_dishes``):
    - diet: the stricter of profile and request (jain < veg < eggetarian <
      nonveg). Asking for "nonveg" on a veg profile still gives veg;
    - allergens: profile allergens PLUS requested ones;
-   - max price: the lower of the request and the profile's default budget;
+   - max price: the lower of the request and the profile's default budget.
+     The budget is also compared with ``total_for_one``: what one portion costs
+     with GST and delivery, the amount that counts when ordering (D-069);
    - city: a logged-in user's city; asking for another city is refused;
    - delivery location: the saved address (logged in), the request's lat/lng
      (anonymous, must be inside the city) or the city's reference point.
 2. **Candidates**: one SQL query loads the city's dishes with their
-   restaurant and allergens (cuisine and restaurant rating filtered in SQL).
+   restaurant and allergens (restaurant rating filtered in SQL).
 3. **One dish at a time**: ``dish_rejection_reasons`` checks diet,
    allergens, price, spice, rating, ETA, availability and the search words
-   against the SAME dish (app/domain/dish_filter.py).
+   against the SAME dish (app/domain/dish_filter.py). When nothing matches,
+   ``NearMisses`` tells which single filter was in the way, and offers other
+   dishes that keep every rule (``alternatives``).
 4. **Restaurant status**: ``accepting_orders`` = the dataset's ``is_open``
    AND (inside opening hours in Asia/Kolkata, when enforced).
 5. **Sort and page**: every sort ends with the id, so the order is total and
@@ -46,11 +50,13 @@ from app.domain.dish_filter import (
     dish_rejection_reasons,
     search_tokens,
     text_matches,
+    words_said_by_filters,
 )
 from app.domain.eta import Coordinates, EtaModel, InvalidCoordinatesError, dish_eta_minutes
 from app.domain.geography import CITY_ALIASES, CITY_RADIUS_KM, City, haversine_km
 from app.domain.money import decimal_rupees_to_paise, paise_to_rupees
 from app.domain.opening_hours import OpeningHours, hours_status
+from app.domain.pricing import FeePolicy, total_for_one
 from app.models import Dish, Restaurant, User
 from app.models.enums import AddressLocationSource
 from app.schemas.catalog import (
@@ -154,6 +160,7 @@ class SearchContext:
     notes: list[str]
     now: datetime
     eta: EtaModel
+    fees: FeePolicy
     enforce_hours: bool
 
     def applied(self) -> AppliedFilters:
@@ -180,6 +187,11 @@ class SearchContext:
                 else None
             ),
             max_price_source=self.max_price_source,
+            max_total=(
+                paise_to_rupees(criteria.max_total_paise)
+                if criteria.max_total_paise is not None
+                else None
+            ),
             opening_hours_enforced=self.enforce_hours,
             eta_model=EtaModelOut(
                 speed_kmh=self.eta.speed_kmh, portions_per_batch=self.eta.portions_per_batch
@@ -192,6 +204,15 @@ class SearchContext:
 def eta_model(settings: Settings) -> EtaModel:
     return EtaModel(
         speed_kmh=settings.delivery_speed_kmh, portions_per_batch=settings.eta_portions_per_batch
+    )
+
+
+def fee_policy(settings: Settings) -> FeePolicy:
+    return FeePolicy(
+        tax_rate_basis_points=settings.tax_rate_basis_points,
+        delivery_base_paise=settings.delivery_fee_base_paise,
+        delivery_included_km=settings.delivery_fee_included_km,
+        delivery_per_km_paise=settings.delivery_fee_per_km_paise,
     )
 
 
@@ -334,9 +355,19 @@ def resolve_context(
     elif wanted is not None:
         max_price, max_price_source = wanted, "request"
 
+    # The payable total of one portion: the lower of budget and request, too.
+    wanted_total = (
+        decimal_rupees_to_paise(params.max_total) if params.max_total is not None else None
+    )
+    totals = [amount for amount in (budget, wanted_total) if amount is not None]
+
     tokens = search_tokens(params.q)
     if params.q and not tokens:
         notes.append("The search words were too general and were ignored.")
+    covered = words_said_by_filters(diet, params.min_spice, params.max_spice)
+    if ignored := [word for word in tokens if word in covered]:
+        tokens = tuple(word for word in tokens if word not in covered)
+        notes.append(f"A filter already says it, so no name has to: {', '.join(ignored)}.")
 
     criteria = DishCriteria(
         diet=diet,
@@ -344,6 +375,7 @@ def resolve_context(
         excluded_allergens=excluded,
         unverifiable_allergens=unverifiable,
         max_price_paise=max_price,
+        max_total_paise=min(totals, default=None),
         min_dish_rating=params.min_dish_rating,
         min_spice=params.min_spice,
         max_spice=params.max_spice,
@@ -361,6 +393,7 @@ def resolve_context(
         notes=notes,
         now=now,
         eta=eta_model(settings),
+        fees=fee_policy(settings),
         enforce_hours=settings.enforce_opening_hours,
     )
 
@@ -385,10 +418,19 @@ class RestaurantView:
     restaurant: Restaurant
     availability: AvailabilityOut
     delivery: DeliveryOut
+    fees: FeePolicy
 
     @property
     def travel(self) -> int | None:
         return self.delivery.travel_minutes
+
+    def total_for_one(self, dish: Dish) -> int | None:
+        """One portion, delivered, in paise. None: it cannot be delivered, or
+        we do not know where to."""
+        distance = self.delivery.distance_km
+        if self.travel is None or distance is None:
+            return None
+        return total_for_one(dish.price_paise, distance, self.fees)
 
 
 def restaurant_availability(
@@ -474,6 +516,7 @@ def restaurant_view(restaurant: Restaurant, ctx: SearchContext) -> RestaurantVie
         restaurant=restaurant,
         availability=restaurant_availability(restaurant, ctx.now, enforce_hours=ctx.enforce_hours),
         delivery=_delivery(restaurant, ctx),
+        fees=ctx.fees,
     )
 
 
@@ -488,6 +531,7 @@ def _dish_eta(dish: Dish, view: RestaurantView) -> int | None:
 
 def dish_out(dish: Dish, view: RestaurantView, reasons: list[str] | None = None) -> DishOut:
     allergens = dish.allergens
+    total = view.total_for_one(dish)
     return DishOut(
         id=dish.id,
         restaurant_id=dish.restaurant_id,
@@ -496,6 +540,7 @@ def dish_out(dish: Dish, view: RestaurantView, reasons: list[str] | None = None)
         variant=dish.variant,
         price=paise_to_rupees(dish.price_paise),
         price_paise=dish.price_paise,
+        total_for_one=paise_to_rupees(total) if total is not None else None,
         veg_type=dish.veg_type,
         jain_friendly=dish.jain_friendly,
         suitable_diets=sorted(_suitable_diets(dish), key=DIET_STRICTNESS.__getitem__),
@@ -608,6 +653,100 @@ class Match:
     eta: int | None
 
 
+# What was looked for, as opposed to the rules a dish has to keep.
+_WISH = {"name", "cuisine"}
+MAX_ALTERNATIVES = 5
+
+
+class NearMisses:
+    """Why nothing was found, and what there is instead.
+
+    An empty result alone does not say whether the food, the price or the search
+    words were the problem. So this counts the dishes that fail exactly ONE
+    filter: what changing only that one would show.
+
+    Diet and allergens are not among these filters: nobody may be invited to
+    loosen a safety rule. That the wanted food was left out for safety is said
+    in a sentence of its own.
+    """
+
+    def __init__(self) -> None:
+        self._dishes: dict[str, list[int]] = {}  # reason -> the value each dish would need
+        self._unsafe: dict[str, int] = {}  # reason -> number of dishes
+        self._others: list[Match] = []  # keep every rule, but are something else
+        self._cuisines: set[str] = set()  # of the wanted dishes that may not be shown
+
+    def add(self, reasons: list[str], match: Match, total: int | None) -> None:
+        wanted = not _WISH & set(reasons)
+        if wanted:
+            self._cuisines.add(match.view.restaurant.cuisine)
+        elif set(reasons) <= _WISH:
+            self._others.append(match)
+        unsafe = [r for r in reasons if r == "diet" or r.startswith("allergen")]
+        if unsafe:
+            if wanted:
+                for reason in unsafe:
+                    self._unsafe[reason] = self._unsafe.get(reason, 0) + 1
+        elif len(reasons) == 1:
+            price = match.dish.price_paise
+            needed = {"price": price, "total": total, "eta": match.eta}.get(reasons[0])
+            self._dishes.setdefault(reasons[0], []).append(needed or 0)
+
+    def alternatives(self, words: tuple[str, ...], cuisine: str | None) -> list[Match]:
+        """The closest dishes: a word of the search in common, or the same cuisine
+        as the wanted ones; then the best rated. Never five sizes of one dish."""
+        cuisines = self._cuisines | ({cuisine} if cuisine else set())
+
+        def order(match: Match) -> tuple:
+            restaurant = match.view.restaurant
+            text = f"{match.dish.name} {restaurant.cuisine} {restaurant.name}"
+            shared = sum(text_matches((w,), text) for w in words if not w.isdigit())
+            closeness = shared + (restaurant.cuisine in cuisines)
+            return (-closeness, *_dish_sort_key("recommended", match.dish, match.eta, match.view))
+
+        by_name: dict[str, Match] = {}
+        for match in sorted(self._others, key=order):
+            by_name.setdefault(match.dish.base_name, match)
+        return list(by_name.values())[:MAX_ALTERNATIVES]
+
+    def explain(self, ctx: SearchContext) -> None:
+        left_out = [
+            f"{count} contain {reason.removeprefix('allergen:').replace('_', ' ')}"
+            for reason, count in sorted(self._unsafe.items())
+            if reason.startswith("allergen:")
+        ]
+        if count := self._unsafe.get("allergens_unknown"):
+            left_out.append(f"{count} do not declare their allergens")
+        if count := self._unsafe.get("diet"):
+            left_out.append(f"{count} do not fit the diet")
+        if left_out:
+            ctx.notes.append(
+                "Dishes like this exist but were left out for safety: "
+                + "; ".join(left_out)
+                + ". A search never relaxes a diet or an allergy."
+            )
+        changes = []
+        for reason, label in (
+            ("name", "without the search words"),
+            ("cuisine", "from restaurants with another cuisine"),
+            ("price", "at a higher price per portion (from ₹{rupees:g})"),
+            ("total", "for a higher total with GST and delivery (from ₹{rupees:g})"),
+            ("eta", "with a longer delivery time (from {value} min)"),
+            ("spice_too_low", "less spicy"),
+            ("spice_too_high", "spicier"),
+            ("dish_rating", "with a lower rating"),
+        ):
+            if values := self._dishes.get(reason):
+                least = min(values)
+                text = label.format(value=least, rupees=paise_to_rupees(least))
+                changes.append(f"{len(values)} {text}")
+        if changes:
+            ctx.notes.append(
+                "Nothing matches everything. Changing only ONE thing would show this many "
+                "dishes: " + "; ".join(changes) + "."
+            )
+
+
 def _known_cuisine(session: Session, cuisine: str) -> str:
     names = session.scalars(select(Restaurant.cuisine).distinct()).all()
     by_lower = {name.lower(): name for name in names}
@@ -629,9 +768,10 @@ def _find_matches(
     min_restaurant_rating: float | None,
     include_closed: bool,
     restaurant_names_match: bool,
-) -> tuple[list[Match], int]:
-    """Every (dish, restaurant) that matches, and how many restaurants were
-    left out only because they are not accepting orders now.
+) -> tuple[list[Match], list[Match]]:
+    """Every (dish, restaurant) that matches, and, when nothing does, a few
+    alternatives. Adds notes about restaurants left out only because they are not
+    accepting orders now, and about what was in the way when nothing matches.
 
     Search words (``q``) are looked for in the dish name and the cuisine.
     With ``restaurant_names_match`` (restaurant search), a restaurant whose
@@ -648,7 +788,7 @@ def _find_matches(
     if ctx.city is not None:
         stmt = stmt.where(Restaurant.city == ctx.city)
     if cuisine is not None:
-        stmt = stmt.where(Restaurant.cuisine == _known_cuisine(session, cuisine))
+        cuisine = _known_cuisine(session, cuisine)
     if min_restaurant_rating is not None:
         stmt = stmt.where(Restaurant.rating >= min_restaurant_rating)
 
@@ -658,6 +798,7 @@ def _find_matches(
     criteria_for: dict[str, DishCriteria] = {}
     matches: list[Match] = []
     closed: set[str] = set()
+    near = NearMisses()
     for dish in session.scalars(stmt).unique():
         restaurant = dish.restaurant
         view = views.get(restaurant.id)
@@ -670,15 +811,32 @@ def _find_matches(
             )
             criteria_for[restaurant.id] = without_words if named else ctx.criteria
         eta = _dish_eta(dish, view)
-        searchable = f"{dish.name} {restaurant.cuisine}"
-        criteria = criteria_for[restaurant.id]
-        if dish_rejection_reasons(dish, criteria, eta_minutes=eta, searchable_text=searchable):
-            continue
-        if not include_closed and not view.availability.accepting_orders:
+        total = view.total_for_one(dish)
+        reasons = dish_rejection_reasons(
+            dish,
+            criteria_for[restaurant.id],
+            eta_minutes=eta,
+            total_paise=total,
+            searchable_text=f"{dish.name} {restaurant.cuisine}",
+        )
+        if cuisine is not None and restaurant.cuisine != cuisine:
+            # Not filtered in SQL, so that an empty result can say that the dish
+            # exists, only not in this cuisine.
+            reasons = [*reasons, "cuisine"]
+        orderable = include_closed or view.availability.accepting_orders
+        match = Match(dish, view, eta)
+        if reasons:
+            if orderable:
+                near.add(reasons, match, total)
+        elif orderable:
+            matches.append(match)
+        else:
             closed.add(restaurant.id)
-            continue
-        matches.append(Match(dish, view, eta))
-    return matches, len(closed)
+    _closed_note(ctx, len(closed))
+    if matches:
+        return matches, []
+    near.explain(ctx)
+    return [], near.alternatives(tokens, cuisine)
 
 
 def _closed_note(ctx: SearchContext, closed_count: int) -> None:
@@ -703,7 +861,7 @@ def search_restaurants(
 ) -> RestaurantPage:
     ctx = resolve_context(session, user, params, settings, now, city_param=params.city)
     _require_location(ctx, params.max_eta_minutes is not None or params.sort in ("eta", "distance"))
-    matches, closed_count = _find_matches(
+    matches, alternatives = _find_matches(
         session,
         ctx,
         cuisine=params.cuisine,
@@ -711,7 +869,6 @@ def search_restaurants(
         include_closed=params.include_closed,
         restaurant_names_match=True,
     )
-    _closed_note(ctx, closed_count)
 
     dish_sort = {"price": "price", "eta": "eta"}.get(params.sort, "recommended")
     groups: dict[str, list[Match]] = {}
@@ -758,6 +915,7 @@ def search_restaurants(
         )
     return RestaurantPage(
         items=items,
+        alternatives=_dish_results(alternatives),
         total=len(ordered),
         limit=params.limit,
         offset=params.offset,
@@ -775,7 +933,7 @@ def search_dishes(
 ) -> DishPage:
     ctx = resolve_context(session, user, params, settings, now, city_param=params.city)
     _require_location(ctx, params.max_eta_minutes is not None or params.sort == "eta")
-    matches, closed_count = _find_matches(
+    matches, alternatives = _find_matches(
         session,
         ctx,
         cuisine=params.cuisine,
@@ -783,23 +941,27 @@ def search_dishes(
         include_closed=params.include_closed,
         restaurant_names_match=False,
     )
-    _closed_note(ctx, closed_count)
     matches.sort(key=lambda m: _dish_sort_key(params.sort, m.dish, m.eta, m.view))
     page = matches[params.offset : params.offset + params.limit]
-    briefs: dict[str, RestaurantBrief] = {}
-    items = []
-    for m in page:
-        brief = briefs.get(m.view.restaurant.id) or _brief(m.view)
-        briefs[m.view.restaurant.id] = brief
-        items.append(DishResult(**dish_out(m.dish, m.view).model_dump(), restaurant=brief))
     return DishPage(
-        items=items,
+        items=_dish_results(page),
+        alternatives=_dish_results(alternatives),
         total=len(matches),
         limit=params.limit,
         offset=params.offset,
         next_offset=_page_bounds(len(matches), params.offset, params.limit),
         applied_filters=ctx.applied(),
     )
+
+
+def _dish_results(matches: list[Match]) -> list[DishResult]:
+    briefs: dict[str, RestaurantBrief] = {}
+    results = []
+    for m in matches:
+        brief = briefs.get(m.view.restaurant.id) or _brief(m.view)
+        briefs[m.view.restaurant.id] = brief
+        results.append(DishResult(**dish_out(m.dish, m.view).model_dump(), restaurant=brief))
+    return results
 
 
 def normalize_id(value: str) -> str:
@@ -877,11 +1039,14 @@ def get_menu(
     dishes = _menu_dishes(session, restaurant.id)
     rows: list[tuple[Dish, int | None, list[str]]] = []
     hidden = 0
+    near = NearMisses()
     for dish in dishes:
         eta = _dish_eta(dish, view)
-        reasons = dish_rejection_reasons(dish, ctx.criteria, eta_minutes=eta)
+        total = view.total_for_one(dish)
+        reasons = dish_rejection_reasons(dish, ctx.criteria, eta_minutes=eta, total_paise=total)
         if reasons and not params.include_unsuitable:
             hidden += 1
+            near.add(reasons, Match(dish, view, eta), total)
             continue
         rows.append((dish, eta, reasons))
     if hidden:
@@ -889,6 +1054,8 @@ def get_menu(
             f"{hidden} dish(es) were left out because they do not match your profile or "
             "filters; add include_unsuitable=true to see them with the reasons."
         )
+    if not rows:
+        near.explain(ctx)
     rows.sort(key=lambda row: _dish_sort_key(params.sort, row[0], row[1], view))
     page = rows[params.offset : params.offset + params.limit]
     items = [
@@ -933,7 +1100,12 @@ def get_dish(
         restaurant_city=dish.restaurant.city,
     )
     view = restaurant_view(dish.restaurant, ctx)
-    reasons = dish_rejection_reasons(dish, ctx.criteria, eta_minutes=_dish_eta(dish, view))
+    reasons = dish_rejection_reasons(
+        dish,
+        ctx.criteria,
+        eta_minutes=_dish_eta(dish, view),
+        total_paise=view.total_for_one(dish),
+    )
     return DishDetail(
         **dish_out(dish, view, reasons).model_dump(),
         restaurant=_brief(view),

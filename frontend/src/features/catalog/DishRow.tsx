@@ -66,6 +66,11 @@ export default function DishRow({ dish, restaurant, showRestaurant = false }: Di
           <Box component="span" className="numbers" sx={{ fontWeight: 680 }}>
             {formatInr(dish.price)}
           </Box>
+          {dish.total_for_one !== null ? (
+            <Box component="span" className="numbers" sx={{ color: 'text.secondary' }}>
+              {formatInr(dish.total_for_one)} delivered
+            </Box>
+          ) : null}
           <RatingTag rating={dish.rating} />
           <SpiceMeter level={dish.spice_level} />
           {dish.eta_minutes !== null ? <span>{dish.eta_minutes} min</span> : null}

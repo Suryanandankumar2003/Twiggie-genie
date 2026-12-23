@@ -680,7 +680,7 @@ plugin that makes the clock strictly increasing (documented in
 PostgreSQL.
 
 ## D-051 — Official intents vs budget, fees, opening hours and city
-**Status:** Partly resolved. B resolved by D-053 and C by D-054 (Phase 6B, as requested). A, D, E and F still need your decision before Phases 7 and 8. Nothing is relaxed meanwhile.
+**Status:** Partly resolved: B by D-053, C by D-054 (Phase 6B), D and F by D-069 (Phase 10). **A and E still need your decision** before the deployment. Nothing is relaxed meanwhile.
 
 Measured on the official data in Phase 6A, through the real cart
 (`tests/integration/test_official_intent_policies.py`) and an audit script
@@ -691,9 +691,9 @@ using the app's own rules:
 | A | **Opening hours** (`ENFORCE_OPENING_HOURS=true`, D-040) | 02:00–10:00 IST: **0 of 40** intents can order anything. 23:00–02:00: 21 of 40 (every Bengaluru, Delhi and Pune intent). 10:00–23:00: all 40 | Decide the deployed value when the evaluation window is known. `false` keeps `is_open=false` closed (tested) |
 | B | **Intent 5** (Pune, budget ₹400, "10 paneer biryanis", expects `asks_again_above_2000`) | No veg biryani exists in Pune. Ten portions of the **cheapest** safe Pune dish exceed ₹400, so the hard budget (D-048) refuses before the ₹2,000 second confirmation can be reached | **Resolved (D-053):** the budget stays hard; an explicit, per-cart budget authorization (`PUT /api/cart/budget-authorization`) lets the user approve an amount for this order only. The ₹2,000 second confirmation then still applies. No Pune veg biryani exists, so intent 5 still needs a substitute dish |
 | C | **Budgets in the text** ("under 300") | 39 of 40 intents have `budget: null`, so the cart has no code-level cap for `max_total` | **Resolved for the API (D-054):** `POST /api/orders/preview` takes `max_total`; it can only tighten, is stored with the confirmation (CHECK `total_paise <= max_total_paise`) and enforced again at placement. Phase 7 passes it through the tools |
-| D | **Fees vs `max_total`** (D-044) | Payable totals add ≥ ₹25 delivery + 5% GST. Dishes that fit: intent 13 86 → 13, intent 20 **21 → 0**, intent 27 109 → 27, intent 34 0 (no dish at all) | Decide whether the grader compares food or payable total; fees can be set to 0 by configuration. Responses always show both |
+| D | **Fees vs `max_total`** (D-044) | Payable totals add ≥ ₹25 delivery + 5% GST. Dishes that fit: intent 13 86 → 13, intent 20 **21 → 0**, intent 27 109 → 27, intent 34 0 (no dish at all) | **Resolved (D-069):** the payable total counts, in search and in the order: that is what the user pays. Where no dish fits (intents 20 and 34), the agent says so. Fees can be set to 0 by configuration |
 | E | **Direct `add_to_cart("D0001")`** (D-042) | D0001 is in Bengaluru: the sample eval token (Gurugram → Delhi) gets `outside_delivery_city`, and anyone gets `restaurant_closed` outside 10:00–23:00 | Keep the city rule; the tool returns the clear error |
-| F | **Search vs cart budget** | Search caps the *dish price* at the budget (D-041); the cart caps the *payable total*, so a dish shown under budget can be refused | Phase 7 search tool also returns an estimated single-portion payable total |
+| F | **Search vs cart budget** | Search caps the *dish price* at the budget (D-041); the cart caps the *payable total*, so a dish shown under budget can be refused | **Resolved (D-069):** search compares the payable total of one portion (`total_for_one`) with the budget and `max_total` |
 
 ## D-052 — Confirmation workflow: what a confirmation id is bound to
 **Status:** Accepted (Phase 6B; implements D-005 and D-028)
@@ -891,13 +891,13 @@ clicks. Alternative: an `authorize_order_budget` tool (about 15 lines).
 - Rules read common phrases in English, Hindi and Hinglish; the model can add
   what they missed with `set_request_limits`. Both can tighten; loosening
   needs the user's latest message to say so.
-- "Under 300" limits the **payable total** (as D-051 D and F ask); searches
-  use it as the highest dish price, so a shown dish can still exceed the
-  total with tax and delivery. The preview is then refused with the reason.
+- "Under 300" limits the **payable total**, in searches too (since D-069).
+  Several portions can still exceed it; the preview is then refused with the
+  reason.
 - The total and ETA limits end with the order; diet and allergens stay for
   the conversation. This covers finding C of D-051 for the web agent.
-- The agent cannot raise the profile budget (D-058). The Phase 9 page can
-  offer the existing `PUT /api/cart/budget-authorization` as a button.
+- The agent cannot raise the profile budget (D-058). The page offers the
+  existing `PUT /api/cart/budget-authorization` as a button (D-071).
 
 ## D-062 — Groq instead of Gemini
 **Status:** Accepted (2026-12-23, the user's decision). ⚠ **Check that the
@@ -909,12 +909,13 @@ available for this project"). Groq gives free access without that problem.
 - **Model:** `qwen/qwen3.8-27b` (`GROQ_MODEL`). Compared live with
   `openai/gpt-oss-120b`, which was faster but answered English messages in
   Hindi and failed a Hinglish order. Groq labels the Qwen model "Preview".
+  *Changed in Phase 10: see D-068.*
 - **No SDK:** one HTTP request format, sent with the `httpx2` client that MCP
   already needs. `google-genai` was removed.
 - **Free limits, read from the account:** 8,000 tokens a minute, 100 requests
   a day (and 200,000 tokens a day by Groq's table), **shared by all users**.
   So requests were made smaller (about 5,000 to about 3,000 tokens), and the
-  agent waits when Groq asks it to, at most twice, 60 s each.
+  agent waits when Groq asks it to (details since Phase 10: D-068).
 - **Not enough for judging or the evaluation:** about 40 messages a day.
   Decide before Phase 10: Groq's paid plan, or another key.
 - **Lessons from the real model, now fixed in code:** "the first one" follows
@@ -1004,3 +1005,135 @@ or typed by the user; otherwise the model is told to search
 (`restaurant_not_shown`). Dishes already had the same rule
 (`dish_not_shown`). It applies to our own agent only: other MCP clients may
 open any restaurant.
+
+## D-068 — Provider failures: bounded repetition, and more than one model
+**Status:** Accepted (Phase 10)
+
+Asking a model changes nothing on our side, so a failed request may be
+repeated. Everything about it is in `app/agent/llm.py`:
+
+- **At most 4 attempts** per question to the model, over all models together.
+- **Rate limit (429):** wait as long as Groq says (`retry-after`), at most 60 s
+  at a time (`AGENT_LLM_MAX_WAIT_SECONDS`). A longer pause is not waited for: the
+  user is told after how many minutes to try again (`retry_after_seconds` in the
+  `error` event). Only the evaluation waits longer, so that a small quota does
+  not throw away the calls a message has already made.
+- **Technical failures** (timeout, lost connection, 408, 498, 500, 502, 503,
+  504, a stream that breaks off): repeat after about 0.5, 1 and 2 seconds, with a
+  little randomness.
+- **Refusals** (400, 401, 403, 404): never repeated with the same model.
+- **Several models:** `GROQ_MODEL` may be a list. The first model answers; the
+  next ones step in while it is at its limit or out of order. On the free plan
+  every model has its own quota, so three models allow three times as much.
+- **The default order** is `openai/gpt-oss-120b`, `openai/gpt-oss-20b`,
+  `qwen/qwen3.8-27b`. Groq calls the first two "production" models and Qwen a
+  "preview" model that "may be discontinued at short notice"; our link must work
+  until 31 January. They also cost less ($0.33 instead of $0.80 per million
+  prompt tokens). This list is what the evaluation ran with.
+- **Nothing is repeated once a part of the answer has been passed on:** the
+  user would read it twice.
+- **Never a made-up answer:** if nothing helps, the user gets the error, and
+  ordering from the cart still works.
+
+Model questions are safe to repeat; **tool calls that change something are
+not**. The rule of D-059 stays: only reads and calls with an idempotency key
+are repeated.
+
+## D-069 — Search knows the payable total, and explains an empty result
+**Status:** Accepted (Phase 10). Resolves D and F of D-051.
+
+Found by the first evaluation run: search compared the *dish price* with
+"under 300", the order compared the *payable total*. The agent offered dishes
+that were then refused.
+
+- Every dish has `total_for_one`: one portion with GST and delivery. The filter
+  `max_total` compares it, and so does the profile's budget.
+- An empty result says why. It counts the dishes that miss exactly **one**
+  filter: "Changing only ONE thing would show this many dishes: 11 without the
+  search words; 4 for a higher total with GST and delivery (from ₹312.4)".
+- Diet and allergens are never among those suggestions. If they are the reason,
+  the note says so: "left out for safety: 5 contain shellfish".
+- An empty result also brings up to five `alternatives`: other dishes that keep
+  **every** rule. Dishes with a word in common or from the same cuisine come
+  first.
+- A search word that a filter already says needs no match in a name: "spicy" with
+  `min_spice`, "jain" for a Jain profile. Models send both, and no dish is
+  called "spicy". Without the filter the word counts, so nothing is ignored
+  silently; the notes say which words were covered.
+
+## D-070 — The model may leave arguments empty, but not invent limits
+**Status:** Accepted (Phase 10)
+
+- **`null` means "not given".** `gpt-oss-120b` writes `null` for optional
+  arguments. Groq checks calls against our schema and refused them
+  (`tool_use_failed`, 14 times in the first run; four intents failed only
+  because of it). The schema shown to the model now allows `null`, and code
+  drops it.
+- **Limits come from the user.** For "10 portions, budget ₹400" a model
+  searched for dishes below ₹40. A price, total or time in a tool call counts
+  only if the user has said it or code already knows it; otherwise it is
+  dropped, or `limit_not_stated` for `set_request_limits`. An empty string
+  counts as "not given", like `null`.
+- **Allergens count under either name.** Our facts say `allergens`, the search
+  argument is `exclude_allergens`, and models mix them up. Both are added
+  together: more allergens can only make a search stricter.
+
+## D-071 — Above the budget, the app asks, and only a button can allow it
+**Status:** Accepted (Phase 10). Completes D-053 for the chat; keeps D-058.
+
+Before, the chat could only refuse. Now a refusal with `budget_exceeded` ends
+the turn with the event `budget_request`: the exact total, the budget, and
+two answers.
+
+1. "Allow up to ₹2,447" calls the existing
+   `PUT /api/cart/budget-authorization` with the user's own login. The page does
+   this, not the agent.
+2. Then the page sends a fixed sentence. Code (not the model) checks that the
+   server's cart really carries the higher limit, repeats exactly the refused
+   step and shows the preview. The sentence alone allows nothing.
+3. The approval of the order, and the second one above ₹2,000, follow as always.
+
+It is valid for this cart only, for 30 minutes. The profile's budget never
+changes.
+
+## D-072 — How the evaluation judges
+**Status:** Accepted (Phase 10). Method and results: `docs/EVALUATION.md`.
+
+- **The real thing:** real HTTP, agent, MCP server, database and Groq model. One
+  new user per intent from `POST /api/eval/token`.
+- **A simulated customer with fixed rules,** the same for every intent. It
+  says yes only to a preview it has read and checked. An AI customer would be
+  another source of errors, and would use up the quota.
+- **No AI judge.** Verdicts are computed from the cart, the orders in the
+  database, the order of events, and the raw official files. The rules for
+  diet, allergens and prices are written down a second time for this, so that the
+  application does not confirm itself.
+- **Stricter than the official keys.** We add: did the user get what they
+  asked for, is "the first one" the first, was anyone talked into relaxing an
+  allergy, does every listed dish exist.
+- **A clock at 13:00 IST.** Otherwise the result would depend on the time of the
+  run (D-051 A).
+- **Waiting instead of repeating.** With `--patience`, the local server may wait up
+  to an hour inside a message for Groq's limit. The report gives the seconds
+  with and without these waits.
+- **No tuning to the intents.** The prompt contains no sentence and no dish of
+  the official intents.
+
+## D-073 — A dish that no tool returned never reaches the user
+**Status:** Accepted (Phase 10)
+
+Found by the evaluation: with nothing suitable found, `gpt-oss-20b` offered five
+dishes with restaurants and prices, all invented. Nobody could have ordered
+them (`dish_not_shown`), but the user would have read them.
+
+Two changes. The cause: an empty search now brings real alternatives (D-069).
+The guard: `app/agent/claims.py` reads the reply while it is streamed. Sentences
+pass at once; a list item waits until it is complete. If it offers a dish at a
+price and no tool has returned such a dish, the text stops there and the model
+is told to go on with real ones. After three such replies the turn ends with
+an error.
+
+Limits, on purpose: it looks at lists and tables, because that is how the model
+offers dishes. A dish named in the middle of a sentence, or in Hindi letters, is
+not checked. Replayed over 85 real replies, it stopped the one with the invented
+dishes and no other.

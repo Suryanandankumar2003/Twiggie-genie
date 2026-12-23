@@ -9,7 +9,9 @@ import { useEffect, useState } from 'react'
 import { useCart } from '../../context/cart'
 import type { ConfirmationRequest } from '../../types/agent'
 import type { Cart } from '../../types/cart'
+import { formatInr } from '../../utils/format'
 import ApprovalCard from './ApprovalCard'
+import BudgetCard from './BudgetCard'
 import type { Chat } from './chat'
 import { limitWords } from './suggestions'
 import TurnView from './TurnView'
@@ -22,8 +24,8 @@ interface ChatLogProps {
 }
 
 export default function ChatLog({ chat, onSend, onRetry, onAnswer }: ChatLogProps) {
-  const { cart } = useCart()
-  const { turns, confirmation, options } = chat
+  const { cart, busy: savingCart, allowBudget } = useCart()
+  const { turns, confirmation, budget, options } = chat
   const idle = chat.phase === 'idle'
   const limits = limitWords(chat.limits)
   return (
@@ -50,6 +52,20 @@ export default function ChatLog({ chat, onSend, onRetry, onAnswer }: ChatLogProp
           outdated={idle && isOutdated(confirmation, cart)}
           busy={!idle}
           onAnswer={onAnswer}
+        />
+      ) : null}
+      {idle && budget ? (
+        <BudgetCard
+          request={budget}
+          busy={savingCart}
+          onKeep={() => onSend(budget.keep_text)}
+          onAllow={async (maxTotal) => {
+            // First the server's own budget endpoint, with the user's login.
+            // Only then does the genie hear about it and go on.
+            if (await allowBudget(maxTotal)) {
+              onSend(budget.allow_text.replace('{amount}', formatInr(maxTotal)))
+            }
+          }}
         />
       ) : null}
       {idle && options.length > 0 ? (

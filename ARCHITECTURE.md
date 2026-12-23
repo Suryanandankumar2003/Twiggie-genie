@@ -5,9 +5,9 @@
 > seed; Phase 4: accounts, profile, eval tokens and the authentication part
 > of the security model; Phase 5: catalogue search, menus, ETA and opening
 > hours; Phase 6A: the cart; Phase 6B: orders; Phase 7: the MCP server;
-> Phase 8: the ordering agent; Phase 9: the web pages). Everything else is the
-> planned design. A section is marked implemented only after it has been tested. The reasons behind each choice
-> are in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+> Phase 8: the ordering agent; Phase 9: the web pages; Phase 10: the
+> evaluation). A section is marked implemented only after it has been tested.
+> The reasons behind each choice are in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## 1. Big picture
 
@@ -393,7 +393,11 @@ Schema additions (migration `82750b543ae4`): `users.token_version` and
  for each dish (Python)
    │   restaurant_availability   is_open AND inside hours in Asia/Kolkata   domain/opening_hours.py
    │   EtaModel.travel           Haversine distance → minutes at DELIVERY_SPEED_KMH   domain/eta.py
-   │   dish_rejection_reasons    diet, allergens, price, spice, rating, ETA, words   domain/dish_filter.py
+   │   total_for_one             price + GST + delivery for one portion           domain/pricing.py
+   │   dish_rejection_reasons    diet, allergens, price, total, spice, rating, ETA, words   domain/dish_filter.py
+   ▼
+ nothing matched?  NearMisses: which ONE filter was in the way, what was left out
+   │                          for safety, up to five other dishes that keep every rule
    ▼
  stable sort (… , id) → offset/limit → response models (app/schemas/catalog.py)
 ```
@@ -409,6 +413,10 @@ Schema additions (migration `82750b543ae4`): `users.token_version` and
 Rules worth knowing:
 
 - **Same dish:** every filter is checked against one dish (D-038).
+- **What it costs delivered:** the budget and `max_total` are compared with
+  the payable total of one portion, exactly like the order later (D-069).
+- **Nothing found** is explained, and a diet or an allergy is never among the
+  things to change (D-069).
 - **Defaults:** what you can order now. Restaurants not accepting orders
   and unavailable dishes appear only when asked for, and a note counts the
   hidden restaurants.
@@ -534,7 +542,8 @@ connect to /mcp with THIS user's token ─► view_cart ─► is a preview wait
    │                             place_order through /mcp, or ask again
    ▼ anything else
  Model  ─► asks for tool calls ─► allowlist ─► request limits ─► typed check ─► /mcp
-   ▲                                                                            │
+   ▲  │                                                                         │
+   │  └─► words ─► a dish that no tool returned? stop there, ask again           │
    └──────────────── shortened result (no descriptions, address or ids) ◄───────┘
    at most 8 rounds, 5 failures, 120 s; the last round has no tools
 ```
@@ -547,7 +556,8 @@ connect to /mcp with THIS user's token ─► view_cart ─► is a preview wait
 | `checkout.py` | The state machine, and the in-memory vault for confirmation ids |
 | `tools.py` | Allowlist, short tool definitions for the model, argument checks, shortened results |
 | `mcp_gateway.py` | The official MCP client, timeouts, one safe retry |
-| `llm.py` | The only file that talks to Groq; waits when Groq says "try again in N seconds" |
+| `claims.py` | Reads the reply while it is streamed: no invented dishes (D-073), no "your order is placed" without an order |
+| `llm.py` | The only file that talks to Groq: waits as long as Groq asks, repeats technical failures at most 3 times, changes to the next model (D-068) |
 | `prompts.py`, `text.py` | System prompt, per-turn facts, fixed messages in three languages |
 
 Storage and ownership are in `services/conversation_service.py`; the
@@ -565,6 +575,18 @@ Any of these returns the chat to `shopping` and sends `confirmation_reset`:
 a cart change (here or elsewhere), a changed profile, address or request
 limit, expiry, a "no", or a refusal by the server.
 
+### Above the budget (D-071)
+
+```
+add_to_cart refused: budget_exceeded ─► event budget_request (exact total, two buttons)
+   "Allow up to ₹2,447" ─► the PAGE calls PUT /api/cart/budget-authorization, with the
+                           user's login ─► sends a fixed sentence ─► CODE checks the cart's
+                           limit, repeats the refused step, shows the preview
+```
+
+The sentence alone allows nothing, and neither the model nor any MCP tool can
+raise a budget (D-058).
+
 ### Ask or act
 
 | Situation | Who decides | What happens |
@@ -575,6 +597,7 @@ limit, expiry, a "no", or a refusal by the server.
 | Known from message, context or profile (city, diet, address, budget) | Model | Never ask |
 | Nothing matches the limits | Model; code blocks loosening | Say so and offer a choice; never relax by itself |
 | Which dish or restaurant is meant | Model; code blocks guessed ids | Only ids found in this conversation, in the cart, or (restaurants) typed by the user (D-067) |
+| More than the budget | **Code** | Ask with the exact amount; only the user's button can allow it (D-071) |
 | Anything that spends money | **Code** | Always ask: preview first, twice above ₹2,000 |
 
 Asking badly is an annoyance, so the model may judge it. Ordering without a
@@ -587,9 +610,30 @@ conditional UPDATE sets `busy_until`; a second message gets `409`. No
 database connection is held while the model writes. If the browser disconnects,
 the turn still finishes and is saved.
 
+## 2k. ✅ The evaluation (Phase 10)
+
+```
+scripts/run_evaluation.py
+   │  evaluation/local_server.py   the real app: temporary database, 13:00 IST (or --base-url)
+   ▼  for each official intent
+evaluation/client.py      a new user from POST /api/eval/token, then only the public API
+   ▼
+evaluation/customer.py    fixed rules: official sentence, "the first one", reads the preview, "yes"
+   ▼
+evaluation/judge.py       facts only: cart, orders, database rows, raw official files
+   ▼
+evaluation/report.py      evals/results/<name>/  results.json · results.csv · report.md
+```
+
+`evaluation/catalogue.py` reads the raw official files and has its own few
+lines for diet, allergens, fees and times: the application must not confirm
+itself. `scripts/run_attacks.py` sends attack messages to the real model. None of
+this is part of the deployed image. Method and results:
+[`docs/EVALUATION.md`](docs/EVALUATION.md), reasons: D-072.
+
 ## 3. Security model (M1, M3, M5)
 
-✅ = implemented and tested (Phases 4–9).
+✅ = implemented and tested (Phases 4–10).
 
 - ✅ **Who is calling.** Every protected route depends on `CurrentUser`,
   which verifies the bearer token (signature, single allowed algorithm,
@@ -671,11 +715,15 @@ the turn still finishes and is saved.
   descriptions never reach the model; names are shortened to one line and
   labelled as data. We still assume the model can be fooled, so tests play a
   hijacked model: it cannot order, approve, cancel unasked, add a dish that
-  was not shown, loosen a limit, or name another user.
+  was not shown, loosen a limit, or name another user. Phase 10 repeats this
+  with the eight injected official restaurants, over real MCP
+  (`tests/security/test_official_attacks.py`).
 - ✅ **Approval (Phase 8, D-060).** `place_order` and
   `confirm_high_value_order` are not offered to the model. Code calls them only
   after a clear yes in the current user message, while the approval question
   is the last thing said, or a press on Confirm that names the preview.
+- ✅ **No invented offers (Phase 10, D-073).** A dish in a list that no tool
+  has returned stops the reply before the user sees it.
 - ✅ **What the agent hides (Phase 8).** The Groq key, bearer tokens,
   confirmation ids and the model's reasoning are never streamed, saved or
   logged. Confirmation ids live in process memory only. The model gets the diet,
@@ -689,7 +737,7 @@ the turn still finishes and is saved.
   security policy: scripts only from our site, data only from our API. All
   text, also from restaurants and the AI, is shown as text, never as HTML.
 
-## 4. Planned domain flow
+## 4. Domain flow
 
 ```
 search_restaurants → get_menu → add_to_cart (guards) → view_cart
@@ -697,10 +745,9 @@ search_restaurants → get_menu → add_to_cart (guards) → view_cart
   → track_order / cancel_order
 ```
 
-✅ `search_restaurants` and `get_menu` exist as services since Phase 5;
-✅ the cart (Phase 6) and the order services (Phase 6B) exist too, and the
-MCP tools call them (Phase 7), as does the agent through `/mcp` (Phase 8). The order lifecycle is simulated (no real restaurant
-or payment): `placed → accepted → preparing → out_for_delivery →
+Each step is a service; the REST routes and the MCP tools call the same ones,
+and the agent goes through `/mcp`. The order lifecycle is simulated (no real
+restaurant or payment): `placed → accepted → preparing → out_for_delivery →
 delivered`, or `cancelled`. Each change is appended to
 `order_status_events`; the timing rules are in section 2h and D-055.
 
@@ -710,6 +757,9 @@ delivered`, or `cancelled`. Each change is appended to
   into the database by the Phase 3 seed. ~~ETA travel speed~~: decided in
   Phase 5 (D-039, configurable). Whether opening hours stay enforced in
   the deployed app is a deployment decision (D-040).
-- The official sample intents drive the evaluation script (M6).
+- ~~The official sample intents drive the evaluation script (M6)~~: done in
+  Phase 10 (section 2k).
+- The AI provider's free quota (D-062, D-068): enough to show the app, not for
+  many users at once.
 - The hosting provider must keep the app live until 31 January 2027 without
   paid resources unless explicitly approved.

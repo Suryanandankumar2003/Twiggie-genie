@@ -81,7 +81,7 @@ def test_limits_stay_when_a_message_does_not_mention_them() -> None:
 
 def test_tightening_is_free_but_loosening_needs_the_users_words() -> None:
     limits = RequestLimits(max_total=300, allergens=["peanut"])
-    tighter = change_limits(SetRequestLimitsArgs(max_total=200), limits, "hmm")
+    tighter = change_limits(SetRequestLimitsArgs(max_total=200), limits, "200 will do")
     assert tighter.max_total == 200
     with pytest.raises(LimitError):
         change_limits(SetRequestLimitsArgs(max_total=500), limits, "hmm")
@@ -90,10 +90,33 @@ def test_tightening_is_free_but_loosening_needs_the_users_words() -> None:
 
 def test_search_arguments_only_get_stricter() -> None:
     limits = RequestLimits(max_total=300, max_eta_minutes=30, diet="veg", allergens=["peanut"])
-    loose = tighten_search({"max_price": 900, "diet": "nonveg", "max_eta_minutes": 90}, limits)
-    assert (loose["max_price"], loose["diet"], loose["max_eta_minutes"]) == (300, "veg", 30)
-    strict = tighten_search({"max_price": 100, "diet": "jain", "max_eta_minutes": 10}, limits)
-    assert (strict["max_price"], strict["diet"], strict["max_eta_minutes"]) == (100, "jain", 10)
+    loose = tighten_search({"max_total": 900, "diet": "nonveg", "max_eta_minutes": 90}, limits)
+    assert (loose["max_total"], loose["diet"], loose["max_eta_minutes"]) == (300, "veg", 30)
+    strict = tighten_search({"max_total": 100, "diet": "jain", "max_eta_minutes": 10}, limits)
+    assert (strict["max_total"], strict["diet"], strict["max_eta_minutes"]) == (100, "jain", 10)
+
+
+@pytest.mark.parametrize(
+    ("message", "earlier", "accepted"),
+    [
+        ("around 400 for all of it", "", True),
+        ("teen sau tak chalega", "", True),  # 300 in words: the model converts it
+        ("in half an hour or so", "", True),
+        ("you choose", "my budget is roughly 400", True),
+        ("you choose", "", False),
+        ("order 10 paneer rolls", "", False),  # the model divided a budget by ten
+    ],
+)
+def test_a_number_the_user_never_said_is_no_limit(
+    message: str, earlier: str, accepted: bool
+) -> None:
+    change = SetRequestLimitsArgs(max_total=400)
+    if accepted:
+        assert change_limits(change, RequestLimits(), message, earlier).max_total == 400
+    else:
+        with pytest.raises(LimitError) as refused:
+            change_limits(change, RequestLimits(), message, earlier)
+        assert refused.value.code == "limit_not_stated"
 
 
 @pytest.mark.parametrize(

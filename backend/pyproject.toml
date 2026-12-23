@@ -26,7 +26,7 @@ select = [
 "app/agent/*.py" = ["SIM905"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "evaluation"]
 # The local alembic/ folder holds migrations, not the alembic package.
 known-third-party = ["alembic"]
 

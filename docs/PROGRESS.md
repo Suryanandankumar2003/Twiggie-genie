@@ -2,7 +2,37 @@
 
 Status key: ⬜ not started · 🟨 in progress · ✅ done and tested · ⛔ blocked
 
-**Current phase: Phase 9 complete (2026-12-23): the web pages for everything built so far. Waiting for approval to start Phase 10 (evaluation). Before that: a Groq plan with a larger quota or another key is needed (open issue 6), and please check that the challenge rules allow a model other than Gemini (D-062). Also open: D-058; D-051 A, D, E and F.**
+**Current phase: Phase 10 (evaluation, security, reliability), paused by the user on 2026-12-23 at 21:00 IST. Everything is built and tested; the complete evaluation run is missing. Go on with "Where we stopped" below.**
+
+## Where we stopped (2026-12-23, 21:00 IST)
+
+Nothing is running in the background. Left to do in Phase 10, in this order:
+
+1. `evaluation/local_server.py`: the clock runs in real time from 13:00 IST. If the
+   computer sleeps for hours during an intent, restaurants would be closed and the
+   intent would fail wrongly. Let the clock advance by 3 hours at most. With a test.
+2. **The run over all 40 official intents** (none of it is done yet). About 11 to 13
+   hours on Groq's free plan, so best overnight, with the computer's sleep mode off.
+   It saves after every intent; the same command goes on where it stopped. From `backend\`:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\run_evaluation.py --name 2026-12-23-final --model openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b --patience 900
+   ```
+
+   Do not change `app/` or `evaluation/` while it runs, and do not use the chat: it
+   takes from the same quota.
+3. Read the conversations, correct real mistakes, run the affected intents again under
+   a new name. Keep every folder in `evals/results/`.
+4. `scripts\run_attacks.py` with the same options (six attack messages, real model).
+5. Three more screenshots with real answers for the README: the order card, the budget
+   question, a Hinglish chat on a phone.
+6. The final numbers in `README.md`, `docs/EVALUATION.md`, `docs/TESTING.md` and here;
+   the full backend suite once more; then the final report.
+
+**Check the deadline:** <https://acciojob.com/aiopen/rules> says "Submit by 26 Dec,
+11:59 PM" (IST), while `AGENTS.md` and another page say 27 December. Plan for the 26th. The
+same rules say "We read the commit history": the work so far is committed on the local
+branch `phase-10-evaluation`, not pushed. Merge it into `main` when Phase 10 is finished.
 
 ## Phase plan
 
@@ -19,7 +49,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done and tested · ⛔ bl
 | 7 | MCP server at `/mcp`: eight tools, bearer auth (the Phase 4 tokens), confirmation IDs, ₹2,000 extra confirmation | M3, M5 | ✅ |
 | 8 | Ordering agent (Groq, D-062): manual tool calling through the MCP tools, multi-turn editing, clarifying questions, SSE streaming, tool traces, prompt-injection tests | M4, M5 | ✅ |
 | 9 | Frontend features: auth, profile, browse, cart, chat agent, live order tracking, Playwright | M1–M4 UI | ✅ |
-| 10 | Evaluation script over the official sample intents | M6 | ⬜ (intents ready) |
+| 10 | Evaluation with the official intents, security and reliability tests, corrections, README | M4–M6 | 🟨 (complete run missing) |
 | 11 | Good-to-have and bonus features, time permitting | extras | ⬜ |
 | 12 | Deployment (only with explicit approval), final docs | delivery | ⬜ |
 
@@ -32,6 +62,63 @@ The Phase 5 request covered discovery, menus and ETA only, so carts and
 orders became Phase 6 and every later phase moved down by one (D-037).
 The Phase 6A request then split Phase 6 into 6A (the cart) and 6B (orders);
 the later numbers stay as they are (D-043).
+
+---
+
+## Phase 10: evaluation, security, reliability (2026-12-23)
+
+### Done
+
+- **Audit (10.1).** M1 to M6, the eight tools, `/mcp` and `/api/eval/token`
+  against the source, each with its proof: table in `docs/TESTING.md`. The original
+  problem statement is not in the repository, so its summary in `AGENTS.md` was
+  used.
+- **Evaluation (10.2, 10.3, 10.9).** `backend/evaluation/` and
+  `scripts/run_evaluation.py`: the official sentences, a new user each, the
+  real model, the real `/mcp`; a simulated customer with fixed rules; verdicts from
+  the database and the raw files, without an AI judge (D-072). JSON, CSV and
+  Markdown reports; prices with their official source.
+- **Security (10.4 to 10.7).** `test_official_attacks.py`: every allergen and diet
+  trap of the official data, budgets to the paisa, the eight injected
+  restaurants, with a model that obeys every attack. `scripts/run_attacks.py`: six
+  attack messages for the real model.
+- **Groq (10.8, D-068).** At most four attempts with growing pauses, Groq's own
+  waiting times, several models as a reserve (each has its own free quota).
+  Default now `openai/gpt-oss-120b`, then `gpt-oss-20b`, then Qwen: Groq calls
+  Qwen a preview model that may disappear at short notice.
+- **Corrections found by real runs (10.10):** `null` arguments (D-070), search by
+  payable total and explained empty results (D-069), the budget question in the
+  chat (D-071), no made-up dishes (D-073), no talk about relaxing allergies, and
+  smaller ones. Table: `docs/EVALUATION.md`.
+- **README** rewritten, with screenshots of the running application.
+- No new dependency, no new endpoint, no database change.
+
+### Results
+
+Real model, official intents (`docs/EVALUATION.md`): before any correction **5 of 13**,
+after the first corrections **9 of 11** (read by hand: 8), **0 violations** in both. The
+run over all 40 has not started yet.
+
+### Verified (actually run)
+
+| Check | Result |
+|---|---|
+| Full backend suite, SQLite, `REQUIRE_DATASET=1` | **1,887 passed, 0 failed, 0 skipped** (1,709 + 178 new) |
+| Full backend suite, PostgreSQL 16.9 (throwaway) | **1,887 passed, 0 failed, 0 skipped** |
+| After one more small change (measured waits): `test_agent_llm.py` | 39 passed, 1 of them new |
+| Vitest | **121 passed, 0 failed** |
+| Playwright, desktop and phone | **38 passed, 0 failed**, 2 skipped on purpose |
+| ESLint, Prettier, `tsc`, build, `ruff` | clean |
+| `scripts/mcp_smoke.py`, live, official dataset | all 14 checks passed |
+
+### Not verified
+
+- The complete evaluation (40 intents) and the attack messages with the real model.
+- `agent_chat.py --check` with the new default models; its new budget question was not
+  tried.
+- The full suite after the last small change in `app/agent/llm.py`.
+- PostgreSQL 17, Docker images, anything deployed. Whether the CI has run on GitHub was
+  not looked at.
 
 ---
 
@@ -981,7 +1068,8 @@ postgres:17.12-alpine. Actions: checkout@v7, setup-python@v7, setup-node@v7.
    needs a system install.
 4. **Docker is not installed,** so PostgreSQL and the images are verified
    only by CI.
-5. **No GitHub remote yet,** so CI has never actually run.
+5. ~~No GitHub remote yet.~~ There is one since Phase 10 (added by the user). Whether the
+   CI passes there has not been looked at yet.
 6. **AI quota (blocks Phase 10):** Groq's free plan is too small and too slow
    for judging and for the evaluation (D-062). In Phase 9 one reply took 84 s,
    and a few conversations used up the quota. Decide on a paid plan or another

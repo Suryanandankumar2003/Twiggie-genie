@@ -1,5 +1,6 @@
 import type {
   AgentEvent,
+  BudgetRequest,
   ConfirmationRequest,
   ConversationDetail,
   PlacedOrder,
@@ -42,6 +43,8 @@ export interface Chat {
   phase: 'idle' | 'answering' | 'reconnecting'
   /** The preview waiting for the user's decision. */
   confirmation: ConfirmationRequest | null
+  /** The genie's last message asks whether this order may cost more than the budget. */
+  budget: BudgetRequest | null
   /** Answers offered with the genie's last question. */
   options: string[]
   limits: RequestLimits
@@ -51,6 +54,7 @@ export const EMPTY_CHAT: Chat = {
   turns: [],
   phase: 'idle',
   confirmation: null,
+  budget: null,
   options: [],
   limits: {},
 }
@@ -71,6 +75,7 @@ export function beginTurn(chat: Chat, said: string): Chat {
     ...chat,
     turns: [...kept, { said, parts: [], problem: null }],
     phase: 'answering',
+    budget: null,
     options: [],
   }
 }
@@ -117,6 +122,8 @@ export function applyEvent(chat: Chat, event: AgentEvent): Chat {
       return inLastTurn((turn) => ({ ...turn, parts: finishStep(turn.parts, event.data) }))
     case 'clarification':
       return { ...chat, options: event.data.options }
+    case 'budget_request':
+      return { ...chat, budget: event.data }
     case 'confirmation_request': {
       const preview: Part = { kind: 'text', text: '', preview: event.data.step === 'order' }
       return {
@@ -189,10 +196,12 @@ export function chatFrom(detail: ConversationDetail, now = Date.now()): Chat {
       if (turn) turn.parts = [...turn.parts, ...savedParts(message)]
     }
   }
+  const last = detail.messages.at(-1)?.tool_payload
   const chat: Chat = {
     turns,
     phase: 'idle',
     confirmation: detail.confirmation_request,
+    budget: last?.kind === 'budget_request' ? (last as unknown as BudgetRequest) : null,
     options: [],
     limits: detail.request_limits,
   }

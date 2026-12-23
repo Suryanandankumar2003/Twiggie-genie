@@ -71,6 +71,9 @@ class Session:
     def orders(self) -> list[dict[str, Any]]:
         return self._json("GET", "/api/orders")["orders"]
 
+    def allow_budget(self, max_total: float) -> None:
+        self._json("PUT", "/api/cart/budget-authorization", json={"max_total": max_total})
+
     def say(self, message: str) -> list[tuple[str, dict[str, Any]]]:
         """Send a message, print the reply as it streams, return the events."""
         events = []
@@ -107,11 +110,23 @@ def _show(name: str, data: dict[str, Any]) -> None:
         )
 
 
+def _answer_budget(session: Session, asked: dict[str, Any]) -> str:
+    """The two buttons of the web page: only the person typing here can allow more (D-071)."""
+    amount = f"₹{asked['total']:,.2f}"
+    answer = input(f"\nAllow up to {amount} for this order only? (yes/no) ")
+    if answer.strip().casefold() != "yes":
+        return str(asked["keep_text"])
+    session.allow_budget(asked["total"])
+    return str(asked["allow_text"]).format(amount=amount)
+
+
 def chat(base_url: str) -> int:
     session = Session(base_url, PROFILE)
     print(f"Evaluation user: {PROFILE}. Empty line to stop.")
     while message := input("\nyou> ").strip():
-        session.say(message)
+        events = session.say(message)
+        while asked := next((data for name, data in events if name == "budget_request"), None):
+            events = session.say(_answer_budget(session, asked))
     return 0
 
 

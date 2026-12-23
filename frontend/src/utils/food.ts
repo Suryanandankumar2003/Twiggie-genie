@@ -47,6 +47,7 @@ const REASONS: Record<string, string> = {
   veg_type: 'Not the type you picked',
   allergens_unknown: 'Allergens not declared',
   price: 'Above your price limit',
+  total: 'Above your budget with GST and delivery',
   spice_too_low: 'Milder than you asked for',
   spice_too_high: 'Spicier than you asked for',
   dish_rating: 'Rated lower than you asked for',

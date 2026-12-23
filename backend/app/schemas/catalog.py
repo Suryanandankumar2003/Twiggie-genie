@@ -63,6 +63,9 @@ class DishFilterParams(LocationParams):
     jain: bool = Field(default=False, description="Only Jain-friendly dishes")
     veg_type: VegType | None = Field(default=None, description="Exact class: veg, egg, nonveg")
     max_price: PriceQuery | None = Field(default=None, description="Rupees, per portion")
+    max_total: PriceQuery | None = Field(
+        default=None, description="Rupees to pay for one portion, with GST and delivery"
+    )
     min_dish_rating: float | None = Field(default=None, ge=0, le=5)
     min_spice: int | None = Field(default=None, ge=0, le=5)
     max_spice: int | None = Field(default=None, ge=0, le=5)
@@ -169,6 +172,10 @@ class DishOut(BaseModel):
     variant: str | None
     price: float = Field(description="Rupees, per portion")
     price_paise: int
+    total_for_one: float | None = Field(
+        description="Rupees to pay when ordering one portion and nothing else: price + GST + "
+        "delivery. null when no delivery distance is known"
+    )
     veg_type: VegType | None
     jain_friendly: bool | None
     suitable_diets: list[Diet]
@@ -242,6 +249,10 @@ class AppliedFilters(BaseModel):
     unverifiable_allergens: list[str]
     max_price: float | None
     max_price_source: Literal["profile_budget", "request", "profile_budget_and_request"] | None
+    max_total: float | None = Field(
+        description="The most one portion may cost with GST and delivery: the lower of the "
+        "profile's budget and the request"
+    )
     opening_hours_enforced: bool
     eta_model: EtaModelOut
     evaluated_at: datetime = Field(description="IST; open/closed status is as of this moment")
@@ -256,12 +267,21 @@ class _Page(BaseModel):
     applied_filters: AppliedFilters
 
 
+_ALTERNATIVES = Field(
+    default_factory=list,
+    description="Only when nothing matches: other dishes that keep every rule (diet, allergens, "
+    "budget, time). They are NOT what was searched for; say so when offering them.",
+)
+
+
 class RestaurantPage(_Page):
     items: list[RestaurantResult]
+    alternatives: list[DishResult] = _ALTERNATIVES
 
 
 class DishPage(_Page):
     items: list[DishResult]
+    alternatives: list[DishResult] = _ALTERNATIVES
 
 
 class MenuPage(_Page):

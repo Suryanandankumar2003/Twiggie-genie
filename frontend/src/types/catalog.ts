@@ -38,6 +38,8 @@ export interface Dish {
   /** Rupees per portion. */
   price: number
   price_paise: number
+  /** Rupees to pay for one portion alone: with GST and delivery. null: no delivery known. */
+  total_for_one: number | null
   veg_type: VegType | null
   jain_friendly: boolean | null
   suitable_diets: Diet[]
@@ -92,6 +94,8 @@ export interface AppliedFilters {
   excluded_allergens: string[]
   unverifiable_allergens: string[]
   max_price: number | null
+  /** The most one portion may cost with GST and delivery. */
+  max_total: number | null
   opening_hours_enforced: boolean
   evaluated_at: string
 }

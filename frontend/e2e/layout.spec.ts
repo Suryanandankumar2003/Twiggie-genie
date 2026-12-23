@@ -4,11 +4,22 @@ import { readdirSync, readFileSync } from 'node:fs'
 
 import { expect, findDishes, logInNewUser, test } from './support.ts'
 
-// Once transitions have ended. A cancelled animation counts as ended too.
-const settled = (page: Page) =>
-  page.evaluate(async () => {
-    await Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+// As for people who ask their device for less motion: colours then change at once.
+// Otherwise a label that is just changing its colour can be measured halfway.
+test.use({ contextOptions: { reducedMotion: 'reduce' } })
+
+test('nothing moves for people who asked for less motion', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  await expect(page.getByText('Backend ready')).toBeVisible()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const moving = await page.evaluate(() => {
+    const endless = (animation: Animation) =>
+      animation.effect?.getComputedTiming().endTime === Infinity
+    return document.getAnimations().filter((a) => a instanceof CSSTransition || endless(a)).length
   })
+  expect(moving).toBe(0)
+})
 
 /** Problems found by the automatic accessibility checks, including contrast. */
 async function audit(page: Page, onlyRules?: string[]): Promise<string[]> {
@@ -26,7 +37,6 @@ async function check(page: Page, address: string): Promise<void> {
   await page.goto(address)
   await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible()
   await expect(page.locator('.MuiSkeleton-root:visible')).toHaveCount(0)
-  await settled(page)
   // `soft`: go on after a problem, to report those of all pages together.
   const { scrollWidth, clientWidth } = await page.evaluate(() => document.documentElement)
   expect.soft(scrollWidth, `${address} is wider than the screen`).toBe(clientWidth)
@@ -34,7 +44,6 @@ async function check(page: Page, address: string): Promise<void> {
 
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await settled(page)
   // Only the colours are different now.
   const colours = await audit(page, ['color-contrast', 'link-in-text-block'])
   expect.soft(colours, `${address}, dark`).toEqual([])

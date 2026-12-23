@@ -60,6 +60,22 @@ class PendingApproval(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)  # what the user was shown
 
 
+class OverBudget(BaseModel):
+    """What the server refused because of the budget (D-071).
+
+    Neither the model nor this code can allow more. The app shows the amount and
+    a button; the button calls the cart's own budget endpoint with the user's
+    login (D-053). Then the same step is tried again.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    tool: str
+    arguments: dict[str, Any]
+    total: float  # rupees, with GST and delivery
+    limit: float
+
+
 class ConversationContext(BaseModel):
     """What a conversation remembers besides its messages (stored as JSON)."""
 
@@ -71,6 +87,8 @@ class ConversationContext(BaseModel):
     # Dishes from recent search results, newest first: "the first one", and
     # the only dishes the model may put in the cart.
     shown_dishes: list[dict[str, Any]] = Field(default_factory=list)
+    # Open only until the user's next message.
+    over_budget: OverBudget | None = None
     last_order_reference: str | None = None
 
 

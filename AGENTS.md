@@ -40,9 +40,10 @@ MCP-compatible AI clients.
 - Alembic
 - Pydantic
 - Official Python MCP SDK
-- Groq (`qwen/qwen3.8-27b`) with manual tool calling. The brief named
+- Groq with manual tool calling (`GROQ_MODEL`, by default
+  `openai/gpt-oss-120b`, with two other models as a reserve). The brief named
   Gemini; the user switched on 2026-12-23 because Google refused the free
-  tier. See `docs/DECISIONS.md` D-062.
+  tier. See `docs/DECISIONS.md` D-062 and D-068.
 - React, Vite and TypeScript
 - Material UI
 - SSE

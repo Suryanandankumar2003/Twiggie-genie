@@ -126,15 +126,15 @@ class Problem:
     message: str
     status: int
     field: str | None = None
+    # budget_exceeded: the total and the limit in rupees, so that a client can
+    # ask the user about the exact amount without reading it out of a sentence.
+    amounts: dict[str, float] | None = None
 
 
 class CartRuleError(AppError):
     def __init__(self, problem: Problem) -> None:
-        details = (
-            [{"field": problem.field, "message": problem.message, "type": problem.code}]
-            if problem.field
-            else None
-        )
+        detail = {"field": problem.field, "message": problem.message, "type": problem.code}
+        details = [detail | (problem.amounts or {})] if problem.field else None
         super().__init__(
             problem.message, code=problem.code, status_code=problem.status, details=details
         )
@@ -184,15 +184,6 @@ class CartContext:
     budget_expires_at: datetime | None = None  # an authorization's expiry (UTC)
 
 
-def fee_policy(settings: Settings) -> FeePolicy:
-    return FeePolicy(
-        tax_rate_basis_points=settings.tax_rate_basis_points,
-        delivery_base_paise=settings.delivery_fee_base_paise,
-        delivery_included_km=settings.delivery_fee_included_km,
-        delivery_per_km_paise=settings.delivery_fee_per_km_paise,
-    )
-
-
 def active_budget_authorization(cart: Cart | None, now: datetime) -> int | None:
     """The cart's explicit budget authorization in paise, if it is still valid."""
     if cart is None or cart.budget_authorized_paise is None:
@@ -223,7 +214,7 @@ def _context(
         now=now,
         settings=settings,
         eta=catalog_service.eta_model(settings),
-        fees=fee_policy(settings),
+        fees=catalog_service.fee_policy(settings),
         budget_source=source,
         budget_expires_at=expires_at,
     )
@@ -488,6 +479,10 @@ def budget_message(
         "default budget in your profile, or explicitly authorize a budget for this order "
         "(PUT /api/cart/budget-authorization)."
     )
+
+
+def budget_amounts(total_paise: int, budget_paise: int) -> dict[str, float]:
+    return {"total": paise_to_rupees(total_paise), "limit": paise_to_rupees(budget_paise)}
 
 
 # ---------------------------------------------------------------------------
@@ -766,6 +761,8 @@ def _write(
                     "budget_exceeded",
                     budget_message(pricing, budget, ctx.budget_source, would=True),
                     422,
+                    field="total",
+                    amounts=budget_amounts(total_after, budget),
                 )
             )
         if idempotency is not None:

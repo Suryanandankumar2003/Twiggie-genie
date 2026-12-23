@@ -261,6 +261,84 @@ describe('the order card', () => {
   })
 })
 
+describe('an order above the budget', () => {
+  const ALLOW = 'PUT /api/cart/budget-authorization'
+  const ALLOWED = 'I allow up to ₹900 for this order.'
+  const question = {
+    role: 'assistant' as const,
+    content: '30 × Masala Dosa comes to ₹865.00, above your budget of ₹800.00.',
+    tool_payload: {
+      kind: 'budget_request',
+      total: 865,
+      limit: 800,
+      allow_text: 'I allow up to {amount} for this order.',
+      keep_text: 'I want to keep my budget.',
+    },
+  }
+  const asking = {
+    ...BACKEND,
+    [READ]: makeConversation([{ role: 'user', content: 'thirty dosas' }, question]),
+    [SAY]: () => agentReply(text('All right.')),
+  }
+  const theCard = () => screen.findByRole('region', { name: 'This goes above your budget' })
+
+  it('is allowed by the user at the server first, and only then does the genie go on', async () => {
+    const order: string[] = []
+    const backend = fakeBackend({
+      ...asking,
+      [ALLOW]: () => {
+        order.push('allowed')
+        return makeCart(0)
+      },
+      [SAY]: () => {
+        order.push('said')
+        return agentReply(text('All right.'))
+      },
+    })
+    const { user } = renderApp('/genie/chat-1')
+    const card = await theCard()
+    expect(card).toHaveTextContent('₹865 with GST and delivery. Your budget is ₹800.')
+
+    // Nothing is allowed by itself, and never less than the order costs.
+    const amount = within(card).getByRole('textbox', { name: 'Highest total for this order' })
+    expect(amount).toHaveValue('900')
+    await user.clear(amount)
+    await user.type(amount, '850')
+    expect(within(card).getByRole('button', { name: 'Allow' })).toBeDisabled()
+    expect(card).toHaveTextContent('This order needs at least ₹865.')
+    await user.clear(amount)
+    await user.type(amount, '900')
+    expect(backend.sent(ALLOW)).toHaveLength(0)
+
+    await user.click(within(card).getByRole('button', { name: 'Allow up to ₹900' }))
+    expect(await screen.findByText('All right.')).toBeInTheDocument()
+    expect(order).toEqual(['allowed', 'said'])
+    expect(backend.sent(ALLOW)[0].body).toEqual({ max_total: 900 })
+    expect(backend.sent(SAY)[0].body).toEqual({ message: ALLOWED })
+  })
+
+  it('is not said to be allowed when the server refused', async () => {
+    const backend = fakeBackend({
+      ...asking,
+      [ALLOW]: refusal(500, 'internal_error', 'Something went wrong on our side.'),
+    })
+    const { user } = renderApp('/genie/chat-1')
+    await user.click(within(await theCard()).getByRole('button', { name: 'Allow up to ₹900' }))
+    expect(await screen.findByText('Something went wrong on our side.')).toBeInTheDocument()
+    expect(backend.sent(SAY)).toHaveLength(0)
+    expect(await theCard()).toBeInTheDocument()
+  })
+
+  it('stays out when the user keeps the budget', async () => {
+    const backend = fakeBackend(asking)
+    const { user } = renderApp('/genie/chat-1')
+    await user.click(within(await theCard()).getByRole('button', { name: 'Keep my budget' }))
+    expect(await screen.findByText('All right.')).toBeInTheDocument()
+    expect(backend.sent(SAY)[0].body).toEqual({ message: 'I want to keep my budget.' })
+    expect(screen.queryByRole('region', { name: 'This goes above your budget' })).toBeNull()
+  })
+})
+
 describe('earlier chats', () => {
   it('are listed, open where they ended, and can be deleted', async () => {
     const history = makeConversation([

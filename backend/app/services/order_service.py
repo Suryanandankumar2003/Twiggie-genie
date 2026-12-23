@@ -329,12 +329,18 @@ def _check_cart(
     out = cart_service.cart_out(session, cart, ctx)
     if out.issues:
         first = out.issues[0]
+        amounts = (
+            cart_service.budget_amounts(out.pricing.total_paise, ctx.budget_paise)
+            if ctx.budget_paise is not None
+            else {}
+        )
         details = [
             {
                 "field": f"dish_id:{i.dish_id}" if i.dish_id else None,
                 "message": i.message,
                 "type": i.code,
             }
+            | (amounts if i.code == "budget_exceeded" else {})
             for i in out.issues
         ]
         raise _error(first.code, first.message, _ISSUE_STATUS.get(first.code, 409), details)
@@ -369,8 +375,8 @@ def _ensure_within_request_limit(checked: CheckedCart, max_total_paise: int | No
         raise _error(
             "request_limit_exceeded",
             f"The total is {_rupees(total)} (food, GST and delivery), above the limit of "
-            f"{_rupees(max_total_paise)} set for this order. Remove or change dishes; the "
-            "limit is never raised automatically.",
+            f"{_rupees(max_total_paise)} set for this order. Fewer portions, another dish or a "
+            "higher limit would solve it; the limit is never raised automatically.",
             422,
         )
 

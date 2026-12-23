@@ -19,6 +19,8 @@ export interface CartState {
   clear: () => Promise<boolean>
   /** Ask the user to allow a higher total for this cart. `reason`: the server's message. */
   askForBudget: (reason: string) => void
+  /** The user approved this amount for this cart. Never call it without their click. */
+  allowBudget: (maxTotal: number) => Promise<boolean>
   /** Back to the profile's budget for this cart. */
   revokeBudget: () => Promise<boolean>
 }

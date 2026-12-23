@@ -95,7 +95,8 @@ export const theme = createTheme({
         '@media (prefers-reduced-motion: reduce)': {
           '*, *::before, *::after': {
             animationDuration: '0.01ms !important',
-            transitionDuration: '0.01ms !important',
+            animationIterationCount: '1 !important', // or a spinner would flicker
+            transition: 'none !important',
             scrollBehavior: 'auto !important',
           },
         },

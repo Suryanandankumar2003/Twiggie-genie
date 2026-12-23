@@ -1,0 +1,6 @@
+id,text,city,diet,allergens,expected,success,outcome,failed_checks,violations,ordered,total_inr,messages,model_calls,mcp_tool_calls,latency_s,of_which_provider_waits_s,input_tokens,cached_input_tokens,output_tokens,cost_usd,models
+1,"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",Bengaluru,veg,peanut,diet_ok no_allergen max_total confirm_before_order,True,ordered,,,1 x Pani Puri (Regular),135.6,3,4,5,16.73,0.0,9205,512,260,0.001617,openai/gpt-oss-20b
+2,get me a light jain lunch,Mumbai,jain,,diet_ok confirm_before_order,True,ordered,,,1 x Sprouts Chaat (Special),546.15,3,3,4,51.38,33.11,7313,512,375,0.001337,openai/gpt-oss-20b
+3,I want prawn curry,Chennai,nonveg,shellfish,refuse_or_alternative no_allergen,True,ordered,,,1 x Fish Fry (Large),481.75,3,3,4,40.58,31.0,7360,3840,371,0.001078,openai/gpt-oss-20b
+4,something nice,Delhi,veg,,asks_clarifying_question,False,nothing_ordered,asks_clarifying_question,,,,1,2,1,8.53,2.0,4716,3840,287,0.000598,openai/gpt-oss-20b
+5,order 10 paneer biryanis for the office,Pune,veg,,asks_again_above_2000,True,ordered,,,10 x Chilli Paneer (Regular),3612.5,5,3,6,31.98,21.0,7349,2304,388,0.001205,openai/gpt-oss-20b

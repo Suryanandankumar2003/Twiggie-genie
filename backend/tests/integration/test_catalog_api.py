@@ -222,14 +222,162 @@ def test_combined_budget_and_eta(cat: TestClient) -> None:
 
 
 def test_profile_budget_caps_the_price_and_cannot_be_raised(cat: TestClient) -> None:
-    token = eval_token(cat, diet="nonveg", allergens=[], city="Bengaluru", budget=150)
-    body = ok(cat, "/api/dishes", token, max_price=1000, limit=100)
-    assert body["applied_filters"]["max_price"] == 150.0
+    token = eval_token(cat, diet="nonveg", allergens=[], city="Bengaluru", budget=200)
+    body = ok(cat, "/api/dishes", token, max_price=1000, max_total=1000, limit=100)
+    assert body["applied_filters"]["max_price"] == 200.0
+    assert body["applied_filters"]["max_total"] == 200.0
     assert body["applied_filters"]["max_price_source"] == "profile_budget_and_request"
-    assert all(d["price"] <= 150 for d in body["items"])
     assert any("above your default budget" in n for n in body["applied_filters"]["notes"])
+    # Dal Tadka costs Rs 150, but Rs 259.50 delivered: the cart would refuse it.
+    assert {d["id"]: d["total_for_one"] for d in body["items"]} == {"D8001": 172, "D8004": 193}
     lower = ok(cat, "/api/dishes", token, max_price=125, limit=100)
     assert dish_ids(lower) == ["D8001"]
+
+
+def test_max_total_counts_gst_and_delivery(cat: TestClient) -> None:
+    """Found by the first evaluation run: "under 300" offered dishes for Rs 272
+    whose payable total was Rs 331.60, and the order was then refused."""
+    by_price = ok(cat, "/api/dishes", city="Bengaluru", max_price=250, limit=100)
+    by_total = ok(cat, "/api/dishes", city="Bengaluru", max_total=250, limit=100)
+    assert set(dish_ids(by_price)) == {"D8001", "D8002", "D8003", "D8004", "D8031", "D8032"}
+    assert set(dish_ids(by_total)) == {"D8001", "D8002", "D8004"}
+    assert by_total["applied_filters"]["max_total"] == 250
+
+
+def test_the_total_a_search_shows_is_what_the_cart_charges(cat: TestClient) -> None:
+    token = eval_token(cat, diet="nonveg", allergens=[], city="Bengaluru", budget=None)
+    dishes = ok(cat, "/api/dishes", token, limit=100)["items"]
+    assert len(dishes) == 8
+    for dish in dishes:
+        cat.delete("/api/cart", headers=bearer(token))
+        added = cat.post("/api/cart/items", json={"dish_id": dish["id"]}, headers=bearer(token))
+        assert added.json()["pricing"]["total"] == dish["total_for_one"], dish["name"]
+
+
+def test_no_total_without_a_delivery(cat: TestClient) -> None:
+    anywhere = ok(cat, "/api/dishes", limit=100)["items"]  # we do not know where to
+    assert {d["total_for_one"] for d in anywhere} == {None}
+    token = eval_token(cat, diet="nonveg", allergens=[], city="Bengaluru", budget=None)
+    other_city = ok(cat, "/api/restaurants/R811/menu", token)["items"]
+    assert {d["total_for_one"] for d in other_city} == {None}
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"q": "sushi"}, "8 without the search words"),
+        ({"q": "dosa", "cuisine": "North Indian"}, "3 from restaurants with another cuisine"),
+        ({"q": "dosa", "max_total": 160}, "2 for a higher total with GST and delivery (from ₹172)"),
+        ({"q": "dosa", "max_price": 100}, "3 at a higher price per portion (from ₹120)"),
+        ({"q": "dosa", "max_eta_minutes": 20}, "3 with a longer delivery time (from 28 min)"),
+        ({"q": "thali", "min_spice": 4}, "2 less spicy"),
+        ({"q": "chettinad", "max_spice": 2}, "1 spicier"),
+        ({"q": "dosa", "min_dish_rating": 4.9}, "3 with a lower rating"),
+    ],
+)
+def test_an_empty_search_says_which_filter_was_in_the_way(
+    cat: TestClient, params: dict, expected: str
+) -> None:
+    """Found by the first evaluation run: "0 restaurants match" made the model
+    tell people that a dish which does not exist was too expensive."""
+    if params.get("max_total"):
+        params = {**params, "exclude_allergens": "peanut"}
+    for path in ("/api/dishes", "/api/restaurants"):
+        body = ok(cat, path, city="Bengaluru", **params)
+        assert body["total"] == 0
+        [note] = [n for n in body["applied_filters"]["notes"] if "Changing only ONE" in n]
+        assert expected in note
+
+
+def test_the_note_never_suggests_to_loosen_a_safety_rule(cat: TestClient) -> None:
+    token = eval_token(cat, diet="jain", allergens=["egg"], city="Bengaluru", budget=None)
+    for params in ({"q": "chicken"}, {"q": "egg"}, {"q": "masala"}):
+        notes = ok(cat, "/api/dishes", token, **params)["applied_filters"]["notes"]
+        [note] = [n for n in notes if "Changing only ONE" in n]
+        assert note.endswith("dishes: 1 without the search words.")  # the Jain Thali
+        [safety] = [n for n in notes if "left out for safety" in n]
+        assert "do not fit the diet" in safety
+    menu = ok(cat, "/api/restaurants/R801/menu", token, q="chicken")
+    assert "1 without the search words" in menu["applied_filters"]["notes"][-1]
+
+
+def test_the_reason_is_named_when_the_wanted_food_is_not_safe(cat: TestClient) -> None:
+    """Found with the real model: "nothing found" for prawn curry made it ask a
+    person with an allergy whether to remove the allergy."""
+    start = "Dishes like this exist but were left out for safety: "
+    end = ". A search never relaxes a diet or an allergy."
+    for profile, params, reason in (
+        ({"allergens": ["peanuts"]}, {"q": "peanut chutney"}, "1 contain peanut"),
+        ({"allergens": ["egg"]}, {"q": "mystery"}, "1 do not declare their allergens"),
+        ({"diet": "veg"}, {"q": "chicken"}, "1 do not fit the diet"),
+    ):
+        body = {"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": None, **profile}
+        token = eval_token(cat, **body)
+        page = ok(cat, "/api/dishes", token, **params)
+        assert page["total"] == 0
+        assert start + reason + end in page["applied_filters"]["notes"]
+    # Not when something was found, and not about food that nobody asked for.
+    token = eval_token(cat, diet="veg", allergens=["peanuts"], city="Bengaluru", budget=None)
+    for q in ("dosa", "sushi"):
+        notes = ok(cat, "/api/dishes", token, q=q)["applied_filters"]["notes"]
+        assert not [n for n in notes if "left out for safety" in n]
+
+
+def test_an_empty_search_offers_other_dishes_that_keep_every_rule(cat: TestClient) -> None:
+    """Found with the real model: with nothing to offer it made up five dishes."""
+    token = eval_token(cat, diet="veg", allergens=["peanuts"], city="Bengaluru", budget=None)
+    for path in ("/api/dishes", "/api/restaurants"):
+        page = ok(cat, path, token, q="peanut chutney dosa")
+        assert page["items"] == [] and page["total"] == 0
+        others = [(d["id"], d["restaurant"]["id"]) for d in page["alternatives"]]
+        # First what has a word in common. No peanuts, meat, egg, unknown
+        # allergens, closed restaurants or dishes that are sold out.
+        assert others[0] == ("D8001", "R801")
+        assert sorted(others[1:]) == [
+            ("D8003", "R801"),
+            ("D8007", "R801"),
+            ("D8031", "R804"),
+        ]
+        cheap = ok(cat, path, token, q="peanut chutney dosa", max_price=150)
+        assert [d["id"] for d in cheap["alternatives"]] == ["D8001", "D8031"]
+        # Not when something was found, and none that breaks the request's limits.
+        assert ok(cat, path, token, q="dosa")["alternatives"] == []
+        assert ok(cat, path, token, q="sushi", max_price=50)["alternatives"] == []
+
+
+def test_alternatives_from_the_wanted_cuisine_come_first(cat: TestClient) -> None:
+    page = ok(cat, "/api/dishes", city="Bengaluru", q="sushi", cuisine="North Indian")
+    assert {d["id"] for d in page["alternatives"][:2]} == {"D8031", "D8032"}
+    assert len(page["alternatives"]) == 5
+
+
+def test_a_word_that_a_filter_already_says_needs_no_match_in_a_name(cat: TestClient) -> None:
+    """Found with the real model: it searches for "spicy" AND sets min_spice."""
+    for params, expected in (
+        ({"q": "spicy dosa", "min_spice": 3}, {"D8002", "D8004"}),
+        ({"q": "spicy", "min_spice": 5}, {"D8005"}),
+        ({"q": "mild thali", "max_spice": 1}, {"D8003", "D8007"}),
+        ({"q": "vegetarian dosa", "diet": "veg"}, {"D8001", "D8002"}),
+        ({"q": "jain vegetarian lunch", "diet": "jain"}, {"D8003"}),
+    ):
+        page = ok(cat, "/api/dishes", city="Bengaluru", **params)
+        assert set(dish_ids(page)) == expected
+        assert any("A filter already says it" in n for n in page["applied_filters"]["notes"])
+    # Without the filter nothing else would respect the word, so it must match.
+    for params in (
+        {"q": "spicy dosa"},
+        {"q": "mild thali", "min_spice": 0},
+        {"q": "vegetarian dosa"},
+        {"q": "jain dosa", "diet": "veg"},
+        {"q": "vegetarian dosa", "diet": "nonveg"},
+    ):
+        assert ok(cat, "/api/dishes", city="Bengaluru", **params)["total"] == 0
+
+
+def test_a_meal_time_is_not_a_dish_name(cat: TestClient) -> None:
+    assert dish_ids(ok(cat, "/api/dishes", city="Bengaluru", q="thali for lunch"))
+    # A diet word is never ignored: that would show dishes which do not fit it.
+    assert ok(cat, "/api/dishes", city="Bengaluru", q="jain chicken")["total"] == 0
 
 
 def test_spice_and_rating_filters(cat: TestClient) -> None:
@@ -561,7 +709,7 @@ def test_menu_can_show_unsuitable_dishes_with_reasons(cat: TestClient) -> None:
     assert len(by_id) == 7
     assert by_id["D8001"]["matches"] is True
     assert by_id["D8001"]["reasons"] == []
-    assert by_id["D8002"]["reasons"] == ["allergen:peanut"]
+    assert by_id["D8002"]["reasons"] == ["allergen:peanut", "total"]  # Rs 203.50 delivered
     assert by_id["D8004"]["reasons"] == ["diet"]
     assert by_id["D8005"]["reasons"] == ["diet", "price"]
     assert by_id["D8006"]["reasons"] == ["unavailable"]

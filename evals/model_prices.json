@@ -1,0 +1,24 @@
+{
+  "unit": "USD per 1,000,000 tokens, on demand",
+  "checked_on": "2026-12-23",
+  "models": {
+    "qwen/qwen3.8-27b": {
+      "input": 0.8,
+      "cached_input": null,
+      "output": 4.0,
+      "source": "https://console.groq.com/docs/model/qwen/qwen3.8-27b"
+    },
+    "openai/gpt-oss-120b": {
+      "input": 0.33,
+      "cached_input": 0.17,
+      "output": 0.71,
+      "source": "https://console.groq.com/docs/model/openai/gpt-oss-120b"
+    },
+    "openai/gpt-oss-20b": {
+      "input": 0.17,
+      "cached_input": 0.09,
+      "output": 0.36,
+      "source": "https://console.groq.com/docs/model/openai/gpt-oss-20b"
+    }
+  }
+}

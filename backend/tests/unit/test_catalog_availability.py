@@ -11,7 +11,8 @@ from app.api.deps import get_now
 from app.domain.dish_filter import DishCriteria
 from app.domain.eta import Coordinates, EtaModel
 from app.domain.geography import City
-from app.models import Restaurant
+from app.domain.pricing import FeePolicy
+from app.models import Dish, Restaurant
 from app.services import catalog_service
 from app.services.catalog_service import (
     Origin,
@@ -82,12 +83,13 @@ def test_bad_stored_coordinates_give_no_eta_instead_of_an_error() -> None:
         city=City.MUMBAI, city_source="request",
         origin=Origin(Coordinates(19.07, 72.88), "city_reference", City.MUMBAI),
         criteria=DishCriteria(), diet_source=None, max_price_source=None, notes=[],
-        now=_at(13), eta=EtaModel(), enforce_hours=True,
+        now=_at(13), eta=EtaModel(), fees=FeePolicy(), enforce_hours=True,
     )  # fmt: skip
     view = catalog_service.restaurant_view(_restaurant(lat=float("nan")), ctx)
     assert view.delivery.travel_minutes is None
     assert view.delivery.distance_km is None
     assert view.delivery.in_your_city is True
+    assert view.total_for_one(Dish(price_paise=10_000)) is None
 
 
 def test_the_real_clock_is_aware_utc() -> None:

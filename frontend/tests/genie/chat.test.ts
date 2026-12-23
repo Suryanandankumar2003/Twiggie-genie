@@ -27,6 +27,10 @@ const failed = (retryable: boolean): AgentEvent => ({
   data: { code: 'llm_timeout', message: 'That took too long.', retryable },
 })
 const card: AgentEvent = { type: 'confirmation_request', data: makeConfirmation(makeCart(2)) }
+const budget: AgentEvent = {
+  type: 'budget_request',
+  data: { total: 865, limit: 800, allow_text: 'I allow {amount}.', keep_text: 'Keep it.' },
+}
 
 function after(chat: Chat, ...events: AgentEvent[]): Chat {
   return events.reduce(applyEvent, chat)
@@ -65,6 +69,12 @@ describe('a reply that streams in', () => {
 
     const reset: AgentEvent = { type: 'confirmation_reset', data: { reason: 'cart_changed' } }
     expect(after(waiting, reset).confirmation).toBeNull()
+  })
+
+  it('asks about the budget only until the user says something', () => {
+    const over = after(asked, budget, text('That is above your budget.'))
+    expect(over.budget).toMatchObject({ total: 865, limit: 800 })
+    expect(beginTurn(over, 'something cheaper').budget).toBeNull()
   })
 
   it('ignores an event it does not know', () => {
@@ -142,6 +152,17 @@ describe('a saved conversation', () => {
       { kind: 'order', reference: 'TG-1A2B3C4D', order: null },
       { kind: 'text', text: 'Done!' },
     ])
+  })
+
+  it('still asks about the budget, if that was the last thing said', () => {
+    const question = {
+      role: 'assistant' as const,
+      content: 'That is above your budget.',
+      tool_payload: { kind: 'budget_request', ...budget.data },
+    }
+    expect(chatFrom(makeConversation([question])).budget).toMatchObject({ total: 865 })
+    const later = [question, { role: 'user' as const, content: 'something cheaper' }]
+    expect(chatFrom(makeConversation(later)).budget).toBeNull()
   })
 
   it('knows that a recent message is still being answered, and an old one never will be', () => {

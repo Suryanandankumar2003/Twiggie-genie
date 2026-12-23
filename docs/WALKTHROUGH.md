@@ -793,11 +793,11 @@ the instructions tell the app to ask and wait, and we never claim more.
 
 Read `backend/app/agent/` in this order: `orchestrator.py` (start at
 `_handle_message`), `approval.py`, `constraints.py`, `checkout.py`,
-`tools.py`, `llm.py`.
+`tools.py`, `claims.py`, `llm.py`.
 
 ### What "manual tool calling" means
 
-The AI model (Qwen, run by Groq) cannot run anything. It can only answer "please call
+The AI model (run by Groq) cannot run anything. It can only answer "please call
 `add_to_cart(dish_id=D0001)`". Our loop (`_model_loop`) reads that wish,
 checks it, runs it, sends the result back and asks again, until the model
 answers in words. Some SDKs do this automatically; we do it ourselves,
@@ -956,6 +956,91 @@ So the second button stays locked until you tick the amount.
 
 ---
 
+## Phase 10: does it really work?
+
+Tests with a scripted model show that the *code* is right. They cannot show
+whether a *real* model understands people. So this phase talks to the real one,
+with the 40 official sentences, and measures.
+
+Read `backend/evaluation/` in this order: `catalogue.py`, `client.py`,
+`customer.py`, `judge.py`, then `backend/scripts/run_evaluation.py`.
+
+### One intent, step by step: "a vegetarian dinner without dairy under 350"
+
+1. `LocalServer` starts the real app on a temporary database. Its clock says
+   13:00 IST, so the result does not depend on when you run it.
+2. `ApiUser` asks `POST /api/eval/token` for a new user with the official
+   profile, and opens a chat. From here on it only uses the public API, like
+   the web page does.
+3. `Customer.talk()` says the official sentence. The real model answers.
+4. `Customer._next()` looks at what a person would see: dishes were offered, so
+   it says "Order the first one please, as many as I asked for."
+5. A preview appears. `_read_preview()` checks it like a careful person: right
+   food, right sum (calculated independently), within ₹350? Then "yes".
+6. `judge()` looks at facts: what was in the cart after every message, which
+   orders are in the database tables, was a preview shown before the order.
+7. `write_reports()` saves the result at once. If the AI provider's quota ends,
+   start the same command later: it goes on where it stopped.
+
+### Why the judge does not trust the app
+
+If the judge asked our own `cart_service` whether a dish is vegetarian, a bug
+there would hide itself. So `evaluation/catalogue.py` reads the official raw
+files again and has its own few lines for diet, allergens and prices. Two
+independent calculations rarely make the same mistake.
+
+And no AI judges. "The order contains peanut: yes or no" needs no opinion.
+
+### Three bugs that only the real model could show
+
+- **`null`.** A model wrote `"min_spice": null` for "I don't need this". Our
+  schema did not allow `null`, so the provider refused the whole call. No
+  scripted test had ever thought of that. (`_allow_null` in `tools.py`)
+- **The wrong "first one".** Some models write names with a special narrow space
+  (U+202F). "Rogan Josh" with a normal and with a narrow space look the same, but are different
+  texts for a computer, so the first dish was not recognised and the fifth one
+  went into the cart. (`plain_characters` in `text.py`)
+- **Dishes from nowhere.** A model that had found nothing wrote a beautiful list
+  of five dishes. None of them existed. (next section)
+
+### Reading along: `claims.py`
+
+The reply arrives in small pieces and should appear at once. But a dish must be
+checked before you see it. `OfferFilter` solves this with one simple idea:
+
+- An ordinary sentence passes immediately.
+- A line that starts like a list item ("1. ", "- ") waits until it is complete.
+- Is there a price in it? Then the name must be one that a tool has returned in
+  this conversation. If not, the reply stops there, and the model is told to
+  go on with real dishes.
+
+Models shorten names, so words are compared, not whole names: "Masala Dosa" is
+fine if a tool returned "Masala Dosa (Large)".
+
+### When Groq says "too many requests" (`llm.py`)
+
+`GroqLlm.stream()` tries at most four times. For each try, `_next()` picks the
+first model that is not paused. A `429` pauses that model for as long as Groq
+asks (`retry-after`); a broken connection pauses it for about half a second,
+then one, then two. If the wait would be longer than a minute, you get an honest
+message instead of a spinning wheel. (The evaluation sets a longer limit: it has
+time, and every lost answer would cost quota.)
+
+One rule matters most: **once you have read a part of the answer, nothing is
+repeated.** Otherwise you would read the beginning twice.
+
+### Tests to read first
+
+- `tests/unit/test_evaluation_judge.py`: the judge must be able to say NO. Every
+  test shows it a different kind of failure.
+- `tests/integration/test_evaluation.py`: the whole runner with a scripted model.
+- `tests/unit/test_agent_claims.py`: the filter, also fed one letter at a time.
+- `tests/unit/test_agent_llm.py`: limits, broken connections, several models.
+- `tests/security/test_official_attacks.py`: every allergen and diet trap, exact
+  budgets, and the eight official restaurants with hidden instructions.
+
+---
+
 ## Later phases
 
 Numbering since Phase 6A (D-037, D-043):
@@ -964,6 +1049,6 @@ Numbering since Phase 6A (D-037, D-043):
 - ~~Phase 7: MCP server~~ (done, see above)
 - ~~Phase 8: ordering agent and streaming~~ (done, see above)
 - ~~Phase 9: frontend features~~ (done, see above)
-- Phase 10: Evaluation (*not started*)
+- ~~Phase 10: evaluation~~ (done, see above)
 - Phase 11: Good-to-have and bonus features (*not started*)
 - Phase 12: Deployment, only with your approval (*not started*)

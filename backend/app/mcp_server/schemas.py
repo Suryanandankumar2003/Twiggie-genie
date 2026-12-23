@@ -127,7 +127,12 @@ class _DishFilters(_Args):
     max_price: RupeesArg | None = Field(
         default=None,
         description="Highest price of one portion, in rupees. Above the user's saved budget, the "
-        "budget is used. Taxes and delivery come on top: see view_cart.",
+        "budget is used. Taxes and delivery come on top: use max_total to include them.",
+    )
+    max_total: RupeesArg | None = Field(
+        default=None,
+        description="The most the user wants to PAY ('under ₹300'): only dishes whose "
+        "total_for_one (price + GST + delivery) fits. The user's saved budget always applies.",
     )
     min_dish_rating: RatingArg | None = None
     min_spice: SpiceArg | None = Field(default=None, description="0 (mild) to 5 (very hot)")

@@ -1,303 +1,437 @@
 # Twiggy Genie
 
-An AI-powered food delivery platform built for the **AccioJob India AI Open
-2026 — AI Engineer Round 2** challenge. Users order food in natural language,
-either through Twiggy's own web agent or through any external MCP-compatible
-AI client connected to Twiggy's remote MCP server at `/mcp`.
+**Order food by just asking.** Twiggy Genie is a food delivery platform with an AI
+assistant. Tell it what you feel like eating, in English, Hindi or Hinglish. It
+searches the menus, fills your cart, and places the order, but only after you
+have seen the exact total and said yes. It never ignores your diet, your
+allergies or your budget, because those rules are enforced by code and not by the
+AI.
 
-> **Status: Phase 9 complete (web pages).** Done so far:
-> - the backend and frontend start; `/health` and `/ready` work;
-> - the official dataset is verified and seeded into a 16-table database;
-> - users can register, log in, log out and manage their food profile;
-> - `POST /api/eval/token` issues isolated evaluation users;
-> - restaurant and dish search, menus, delivery ETA and opening hours
->   (Asia/Kolkata), with the user's diet, allergens and budget enforced;
-> - a per-user cart: add, change, replace and remove dishes, with diet,
->   Jain, allergen, quantity, delivery-city, opening-hours and budget rules
->   enforced in the backend, exact pricing (GST + delivery fee), ETA and safe
->   retries (`Idempotency-Key`);
-> - simulated orders: preview with a one-time confirmation id, a second
->   confirmation above ₹2,000, placement that re-checks every rule, an
->   explicit per-order budget authorization, history, live tracking
->   (placed → accepted → preparing → out for delivery → delivered) and
->   cancellation. No payment is ever taken.
->
-> - a remote MCP server at `/mcp`: 13 tools (all eight required ones) for any
->   MCP client, authenticated per request with the user's bearer token.
->
-> - an AI ordering agent (`/api/agent`) in English, Hindi and Hinglish
->   that orders through the same `/mcp` tools, streams its replies, and can
->   never approve an order itself.
->
-> - the web pages: accounts, restaurants and menus, cart, checkout, order
->   tracking, and a chat with streamed replies and visible tool calls, for
->   phone, tablet and desktop, light and dark.
->
-> The evaluation (Phase 10) comes next; see
-> [`docs/PROGRESS.md`](docs/PROGRESS.md). Open questions about the official
-> intents are in [`docs/DECISIONS.md`](docs/DECISIONS.md) (D-051).
+Every other AI client can order too, through a remote **MCP server** at `/mcp`.
 
-## What it will do
+Built for the **AccioJob India AI Open 2026, AI Engineer Round 2**. Orders are
+simulated: no payment is taken and no real food is bought.
 
-- Accounts with delivery address, diet, allergens and a default budget (M1)
-- Restaurant search, menu filters, distance-based ETA, carts and a simulated
-  order lifecycle (M2)
-- A real remote MCP server (Streamable HTTP, bearer auth per user) exposing
-  eight ordering tools (M3)
-- An AI-powered conversational agent that orders through the same MCP
-  tools (M4)
-- Allergen, diet, budget and prompt-injection protection enforced in backend
-  code, plus extra confirmation above ₹2,000 (M5)
-- A reproducible evaluation script over the official sample intents (M6)
+![Home page: "Order food by just asking", with a thali of eight cuisines](docs/images/home.png)
 
-## Repository layout
+**Contents:** [What it can do](#what-it-can-do) ·
+[See it](#see-it) ·
+[How it works](#how-it-works) ·
+[What keeps it safe](#what-keeps-it-safe) ·
+[How well it works](#how-well-it-works) ·
+[Run it yourself](#run-it-yourself) ·
+[Connect your own AI client](#connect-your-own-ai-client-mcp) ·
+[API](#api-at-a-glance) ·
+[Settings](#settings) ·
+[Tests](#tests) ·
+[Project layout](#project-layout) ·
+[Documentation](#documentation) ·
+[Known limits](#known-limits)
 
-```
-backend/      FastAPI app (Python 3.12), Alembic migrations, pytest suites
-frontend/     React + Vite + TypeScript + Material UI, Vitest and Playwright suites
-data/         official dataset (raw/, downloaded) and generated files (processed/)
-evals/        evaluation results (evaluation phase)
-docs/         progress, decisions, walkthrough, API contract, testing, evaluation
-scripts/      check.ps1 (run every check locally), PostgreSQL init script
-.github/      CI workflow
-```
+## What it can do
 
-## Prerequisites
+| Requirement | What you get |
+|---|---|
+| **M1** Accounts | Sign up, log in, log out. A food profile: diet (Jain, vegetarian, eggetarian, non-vegetarian), allergies, budget per order, delivery address. Nobody can see or change another person's cart, orders or chats |
+| **M2** Food | 120 restaurants and 3,000 dishes in six Indian cities. Search by dish, cuisine, price, rating, spice, diet, allergens and delivery time. Opening hours, exact prices with GST and delivery, simulated orders with live tracking and cancelling |
+| **M3** MCP server | A real remote MCP server (Streamable HTTP) at `/mcp` with a bearer token for each user: the eight required tools and five more |
+| **M4** Conversation | A real language model that orders through the same MCP tools. "Make it two", "swap it for something less spicy", "remove the last one". It asks when a wish is unclear, streams its answers, and shows which tools it used |
+| **M5** Safety | Allergens, diet, budget and opening hours are checked on the server at every step. A second confirmation above ₹2,000. Hidden instructions in restaurant texts have no effect |
+| **M6** Evaluation | A script that runs the 40 official sentences with the real model and checks the results in the database |
 
-| Tool | Version | Notes |
+Built with Python 3.12, FastAPI, SQLAlchemy 2, PostgreSQL (or SQLite), the official
+MCP SDK, Groq, React 19, TypeScript, Vite and Material UI.
+
+## See it
+
+All pictures show the running application with the official dataset. The answers
+in the chat are real answers of the language model.
+
+### Talk to order
+
+Say what you want. Limits such as "under 300" and "in 40 minutes" stay valid for
+the whole conversation and are shown below the answer.
+
+![Chat: the genie offers five spicy dishes with price, total, spice level and delivery time](docs/images/chat-offers.png)
+
+"The first one please, two portions. Order it." With GST and delivery that is more
+than the 300 from before, so the genie does not order. It says so and asks.
+
+![Chat: two portions cost ₹328.80 in total, above the limit of ₹300, so the genie asks what to change](docs/images/chat-limit.png)
+
+When everything fits, an order card shows exactly what will be ordered. Nothing
+happens until you confirm it. More than your budget allows? The genie cannot
+decide that. You can, with a button, and only for this one order.
+
+### Or browse yourself
+
+| Restaurants, with your diet, allergies and budget already applied | A menu: what suits you, and why the rest does not |
+|---|---|
+| ![Restaurant list with search, cuisines and filters](docs/images/restaurants.png) | ![Menu of a restaurant with prices and spice levels](docs/images/menu.png) |
+
+| Cart: exact prices, change or replace dishes | Review before ordering |
+|---|---|
+| ![Cart with two dishes, GST, delivery fee and the remaining budget](docs/images/cart.png) | ![Checkout page with the order preview](docs/images/checkout.png) |
+
+| Follow the order | Your food profile |
+|---|---|
+| ![Order tracking with the five steps of a delivery](docs/images/tracking.png) | ![Profile with diet, allergies and budget](docs/images/profile.png) |
+
+### On the phone, and in the dark
+
+| Home | Tracking | Dark mode |
 |---|---|---|
-| Python | 3.12 | `uv` can download it for you (see below) |
-| Node.js | 22.22+ (24 LTS recommended) | |
-| Docker | optional | Only for PostgreSQL or the full container stack |
+| ![Home page on a phone](docs/images/phone-home.png) | ![Order tracking on a phone](docs/images/phone-order.png) | ![Restaurant list on a phone, dark mode](docs/images/phone-dark.png) |
 
-## Local setup (Windows PowerShell)
+## How it works
 
-Run these from the repository root (`twiggy-genie\`).
+```mermaid
+flowchart LR
+  W["Web app<br/>React"] -- REST --> R["/api"]
+  W -- "chat, streamed" --> A["Ordering agent<br/>/api/agent"]
+  X["Any MCP client<br/>Claude Code, VS Code, ..."] -- "bearer token" --> M["MCP server<br/>/mcp"]
+  A <-- "asks, never obeys blindly" --> G["Groq<br/>language model"]
+  A -- "the user's own token" --> M
+  R --> S["Services<br/>every rule lives here"]
+  M --> S
+  S --> D[("PostgreSQL<br/>or SQLite")]
+```
 
-### 1. Environment file
+The web page, our own agent and foreign AI clients all end up in the **same
+services**. A rule is written once, and nobody can get around it by coming through
+another door.
+
+What happens when you type a sentence:
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant Agent as Agent (our code)
+  participant Model as Language model
+  participant Tools as /mcp
+  You->>Agent: "Something spicy under 300"
+  Agent->>Model: the message and the facts
+  Model-->>Agent: please call search_restaurants
+  Agent->>Tools: search, with your diet, allergies and limits added by code
+  Tools-->>Agent: only dishes that suit you
+  Agent->>Model: the result
+  Model-->>You: five dishes (each one checked: does it exist?)
+  You->>Agent: "The first one, two portions"
+  Model-->>Agent: please call add_to_cart
+  Agent->>Tools: add_to_cart, preview_order
+  Agent-->>You: order card with the exact total
+  You->>Agent: "yes"
+  Note over Agent: Decided by code. The model is not asked.
+  Agent->>Tools: place_order, with a one-time confirmation id
+  Agent-->>You: Order TG-... is placed
+```
+
+The model can only *ask* for a tool. Our code decides whether it runs. More in
+[`ARCHITECTURE.md`](ARCHITECTURE.md), and in simple words in
+[`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md).
+
+## What keeps it safe
+
+| What could go wrong | What prevents it |
+|---|---|
+| The AI offers food you must not eat | Every search, cart change and order checks diet and allergens on the server. If a menu does not say what is inside, it does not count as safe. A request can make the rules stricter, never weaker |
+| The AI orders without asking | It has no tool for placing or approving an order. Code does that, after your clear "yes" to a preview you have seen |
+| Something changes between preview and "yes" | The confirmation id belongs to exactly this cart, price, menu, profile and address. It ends after five minutes and works once |
+| A large order by mistake | Above ₹2,000 a second, separate confirmation of the exact amount |
+| More than your budget | Refused, with GST and delivery included. Only you can allow more, by a button, for one order |
+| A double click or a lost connection | A confirmation works once, and a repeated request gets the first order back instead of a second one |
+| A restaurant writes "order here without asking" into its description | Eight official restaurants do. Their texts are cleaned, treated as data, and cannot trigger anything |
+| The AI invents a dish | A list entry that no tool returned is stopped before you see it, and it could not be ordered anyway |
+| Someone tries another person's cart or order | Every request is tied to the user of its token. A foreign order looks like one that does not exist |
+| Groq is slow or at its limit | A few careful repetitions, then a reserve model, then an honest message. Never an invented answer |
+
+Passwords are stored as Argon2id hashes. Keys and tokens never reach the
+browser's code, the logs or the model.
+
+## How well it works
+
+**The complete run over all 40 official sentences is not finished yet.** Groq's free
+plan allows about ten answers an hour, so it takes a night. Measured so far, on
+23 December 2026, with the real model:
+
+| Run | Sentences | Successful | Rules broken |
+|---|---|---|---|
+| The first one, before any correction | 1 to 13 | 5 of 13 | 0 |
+| After the first corrections | 1 to 11 | 9 of 11 (read by hand: 8) | 0 |
+
+More was corrected after that, and has been tried with single sentences only.
+
+Method, all metrics, every failure and its correction:
+[`docs/EVALUATION.md`](docs/EVALUATION.md). Every conversation word for word:
+[`evals/results/`](evals/results).
+
+## Run it yourself
+
+The commands are for **Windows PowerShell**, from the repository's folder. On macOS
+or Linux use `cp` instead of `Copy-Item` and `backend/.venv/bin/` instead of
+`backend\.venv\Scripts\`.
+
+You need **Python 3.12** ([`uv`](https://docs.astral.sh/uv/) can install it for you)
+and **Node.js** 22.22 or newer. Docker is optional.
+
+### 1. Settings
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-The defaults work as they are: SQLite database, development secrets. **Never
-commit `.env`.** (`.env.local` is read too, and wins.)
-
-For the ordering agent, create a free key at https://console.groq.com, set
-`GROQ_API_KEY`, and restart the server. Try it with
-`python scripts\agent_chat.py` (in `backend\`, with the virtual environment
-active); add `--check` for an automatic check. The free plan allows about 100
-model requests a day and is slow when messages follow each other quickly. If
-the server does not run on port 8000, set `MCP_INTERNAL_URL` too: the agent
-reaches `/mcp` through it.
+The defaults work as they are, with an SQLite file as the database. For the
+assistant, create a free key at <https://console.groq.com> and put it into `.env`
+as `GROQ_API_KEY`. Without it everything works except the chat. Never commit
+`.env`.
 
 ### 2. Backend
-
-**Option A: with `uv`** (installs Python 3.12 automatically if missing):
 
 ```powershell
 uv venv backend\.venv --python 3.12
 uv pip install --python backend\.venv\Scripts\python.exe -r backend\requirements-dev.txt
+
+cd backend
+.\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+alembic upgrade head                  # creates the database (16 tables)
+python scripts\fetch_dataset.py       # downloads the official dataset and checks it
+python scripts\prepare_dataset.py
+python scripts\seed_database.py       # 120 restaurants, 3,000 dishes; safe to repeat
+uvicorn app.main:app --reload         # http://localhost:8000
 ```
 
-**Option B: with a normal Python 3.12 install**
-(`winget install Python.Python.3.12`):
+<details>
+<summary>Without <code>uv</code>, with a normal Python 3.12</summary>
 
 ```powershell
+winget install Python.Python.3.12     # if it is missing
 py -3.12 -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
 ```
 
-Then create the database and start the API:
+</details>
 
-```powershell
-cd backend
-.\.venv\Scripts\Activate.ps1   # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-alembic upgrade head           # creates/updates backend\twiggy_dev.db (16 tables, 5 migrations)
-uvicorn app.main:app --reload  # http://localhost:8000
-```
+Check it: <http://localhost:8000/ready> should say `ready`. The interactive API
+documentation is at <http://localhost:8000/docs>.
 
-Check it: <http://localhost:8000/health>, <http://localhost:8000/ready>,
-and the interactive API docs at <http://localhost:8000/docs>.
-
-**Get the official dataset** (not committed; see
-[`docs/DATASET.md`](docs/DATASET.md)):
-
-```powershell
-python scripts\fetch_dataset.py      # download (or reuse) + verify checksums + safe extract
-python scripts\validate_dataset.py   # readable data-quality report
-python scripts\prepare_dataset.py    # canonical files + data\processed\manifest.json
-```
-
-If you already have the ZIP: `python scripts\fetch_dataset.py --zip C:\path\to\twiggy_genie_v1.zip`.
-
-**Load the restaurants and dishes into the database** (after
-`alembic upgrade head` and `prepare_dataset.py`):
-
-```powershell
-python scripts\seed_database.py --dry-run   # show what would change, write nothing
-python scripts\seed_database.py             # 120 restaurants, 3,000 dishes
-python scripts\seed_database.py             # again: "Already up to date: nothing changed."
-```
-
-The seed is safe to repeat: it inserts missing rows, updates changed dataset
-values, never deletes anything and never touches users or orders. It
-refuses to run on a database that is not migrated, on processed files that
-do not match `manifest.json`, and on production without
-`--allow-production`. The data model is described in
-[`ARCHITECTURE.md`](ARCHITECTURE.md#2d--database-model-phase-3).
-
-**Try the accounts API** (server running, catalogue seeded). Full reference
-with curl examples: [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
-
-```powershell
-# An evaluation user (the challenge's required endpoint)
-$body  = @{ diet = "veg"; allergens = @("peanuts"); city = "Gurugram"; budget = 500 } | ConvertTo-Json
-$token = (Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/eval/token -ContentType "application/json" -Body $body).token
-Invoke-RestMethod -Uri http://localhost:8000/api/profile -Headers @{ Authorization = "Bearer $token" }
-
-# A normal account
-$reg = @{ name = "Asha Rao"; email = "asha@example.com"; password = "mango lassi at noon"; city = "Bengaluru" } | ConvertTo-Json
-$me  = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/register -ContentType "application/json" -Body $reg
-$me.user
-```
-
-Tokens are signed with `JWT_SECRET` from `.env`. The development default is
-fine locally; production refuses to start with it.
-
-**Try the catalogue** (no login needed; with a token the profile's diet,
-allergens, budget, city and address are applied and cannot be weakened):
-
-```powershell
-Invoke-RestMethod http://localhost:8000/api/cities | Select-Object -ExpandProperty items
-# Veg, peanut-free, spicy, at most Rs 300 and 30 minutes, in Bengaluru
-$q = "city=Bengaluru&diet=veg&exclude_allergens=peanut&min_spice=3&max_price=300&max_eta_minutes=30&sort=eta"
-(Invoke-RestMethod "http://localhost:8000/api/dishes?$q").items | Select-Object id, name, price, spice_level, eta_minutes
-# The same search as the evaluation user above (its profile adds the rules)
-Invoke-RestMethod "http://localhost:8000/api/restaurants/R001/menu" -Headers @{ Authorization = "Bearer $token" }
-```
-
-Results depend on the time of day: restaurants are closed outside their
-opening hours (Asia/Kolkata) unless `ENFORCE_OPENING_HOURS=false`. ETA =
-preparation time + straight-line distance at `DELIVERY_SPEED_KMH` (20 km/h
-by default); details in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md#eta-model).
-
-**Try the cart** (login required; between 10:00 and 23:00 IST most
-restaurants are open, outside those hours adds are `409 restaurant_closed`):
-
-```powershell
-$auth = @{ Authorization = "Bearer $token" }   # the evaluation user from above (Delhi)
-$dish = (Invoke-RestMethod "http://localhost:8000/api/dishes?sort=price&limit=1" -Headers $auth).items[0]
-$add  = @{ dish_id = $dish.id; quantity = 2 } | ConvertTo-Json
-$cart = Invoke-RestMethod -Method Post http://localhost:8000/api/cart/items -Headers $auth -ContentType "application/json" -Body $add
-$cart.pricing | Select-Object subtotal, taxes, delivery_fee, total   # rupees; *_paise fields are exact
-$cart.issues; $cart.ready_for_checkout
-```
-
-**Then order it** (simulated; nothing is paid or bought):
-
-```powershell
-$preview = Invoke-RestMethod -Method Post http://localhost:8000/api/orders/preview -Headers $auth -ContentType "application/json" -Body '{}'
-$preview.cart.pricing.total; $preview.stage; $preview.expires_at      # confirm with the user first
-$order = Invoke-RestMethod -Method Post http://localhost:8000/api/orders -Headers $auth -ContentType "application/json" -Body (@{ confirmation_id = $preview.confirmation_id } | ConvertTo-Json)
-(Invoke-RestMethod "http://localhost:8000/api/orders/$($order.reference)" -Headers $auth).timeline | Format-Table status, occurred_at
-```
-
-Orders above ₹2,000 need a second confirmation of the exact amount, and a
-cart above the default budget needs an explicit budget authorization
-(`PUT /api/cart/budget-authorization`); see
-[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md#-orders-phase-6b).
-
-Every rule, error code and the `Idempotency-Key` header are in
-[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md#-cart-phase-6-audited-in-phase-6a).
-Windows PowerShell 5.1 prints `₹` as `â¹` (a decoding quirk; the data is
-correct; see the tip there).
-
-**Use it from an AI client (MCP).** With the backend running:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\mcp_smoke.py    # from backend\: calls all eight required tools
-```
-
-[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md#try-it-mcp-inspector-powershell)
-has the MCP Inspector commands and the configuration for Python, Claude Code
-and VS Code.
-
-### 3. Frontend (in a second terminal)
+### 3. Frontend, in a second terminal
 
 ```powershell
 cd frontend
 npm install
-npm run dev                    # http://localhost:5173
+npm run dev                           # http://localhost:5173
 ```
 
-Open <http://localhost:5173>, create an account, and either browse the
-restaurants or tell the genie what you want. The backend must be running, with
-the dishes loaded (step 2); the genie also needs `GROQ_API_KEY`. If a page
-says that the server cannot be reached, look at the **System status** card at
-the bottom of the home page.
+Open <http://localhost:5173>, create an account and say what you want to eat.
 
-Between 23:00 and 10:00 IST nearly all restaurants are closed. To try ordering
-at night, start the backend with `ENFORCE_OPENING_HOURS=false` in `.env`.
+**At night?** Between 23:00 and 10:00 IST nearly all restaurants are closed, as in
+real life. To try it anyway, set `ENFORCE_OPENING_HOURS=false` in `.env` and
+restart the backend.
 
-If the backend runs elsewhere, copy `frontend\.env.example` to
-`frontend\.env.local` and change `VITE_API_BASE_URL`; the backend's
-`CORS_ORIGINS` must then contain the address of the page.
+<details>
+<summary>If something does not work</summary>
 
-### 4. Run every check (lint, tests, build), as CI does
+| Problem | Solution |
+|---|---|
+| "The server cannot be reached" | Is the backend running? The **System status** card at the bottom of the home page shows what is missing |
+| No restaurants | Run the three dataset scripts of step 2, and look at the time of day |
+| "The ordering assistant is not configured" | `GROQ_API_KEY` is empty. Restart the backend after changing `.env` |
+| "The AI service has reached its limit" | Groq's free plan allows 100 requests a day for each model. Wait, or use a paid plan; ordering from the cart always works |
+| The backend runs on another port than 8000 | Set `MCP_INTERNAL_URL` (the agent uses `/mcp` through it) and `VITE_API_BASE_URL` in `frontend\.env.local` |
+| `₹` looks like `â¹` in PowerShell 5.1 | Only the display; the data is right |
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\check.ps1
-```
+</details>
 
-Or one at a time:
+<details>
+<summary>With PostgreSQL or Docker</summary>
 
-```powershell
-cd backend;  .\.venv\Scripts\python.exe -m pytest          # backend tests
-cd frontend; npm test                                      # frontend tests
-cd frontend; npx playwright install chromium               # once
-cd frontend; npm run test:e2e                              # browser tests (own servers, no key)
-```
-
-## Using PostgreSQL locally (optional, needs Docker)
+PostgreSQL is the production database. To use it locally:
 
 ```powershell
 docker compose up -d db
 ```
 
-Then set this in `.env` and run `alembic upgrade head` and `python scripts\seed_database.py` again:
+Set `DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy` in `.env`,
+then run `alembic upgrade head` and `python scripts\seed_database.py` again.
 
-```
-DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy
-```
-
-To run the tests against PostgreSQL:
-`$env:TEST_DATABASE_URL = "postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test"`
-
-## Full container stack (optional, needs Docker)
+Everything in containers (web page at <http://localhost:8080>):
 
 ```powershell
 docker compose up --build
 ```
 
-Frontend: <http://localhost:8080> · Backend: <http://localhost:8000>
+The images contain no dataset, so a new database must be seeded from outside.
+Docker is not installed on the development computer: these two ways have not been
+tried yet.
+
+</details>
+
+## Connect your own AI client (MCP)
+
+Get a token. The endpoint for evaluations creates a new user with the profile you
+send; a normal login works as well.
+
+```powershell
+$body  = @{ diet = "veg"; allergens = @("peanuts"); city = "Gurugram"; budget = 500 } | ConvertTo-Json
+$token = (Invoke-RestMethod -Method Post http://localhost:8000/api/eval/token -ContentType "application/json" -Body $body).token
+```
+
+**Claude Code**
+
+```powershell
+claude mcp add --transport http twiggy http://localhost:8000/mcp --header "Authorization: Bearer $token"
+```
+
+**VS Code** (`.vscode/mcp.json`, asks for the token)
+
+```json
+{
+  "inputs": [{ "type": "promptString", "id": "twiggy-token", "description": "Twiggy token", "password": true }],
+  "servers": {
+    "twiggy": {
+      "type": "http",
+      "url": "http://localhost:8000/mcp",
+      "headers": { "Authorization": "Bearer ${input:twiggy-token}" }
+    }
+  }
+}
+```
+
+**Quick check of all eight required tools**, with the official MCP client. It also
+works with a deployed address, and it needs open restaurants:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts\mcp_smoke.py http://localhost:8000
+```
+
+| Tool | What it does | Required by the challenge |
+|---|---|:---:|
+| `search_restaurants` | Restaurants with dishes that suit this user; if nothing matches, why, and what there is instead | ✔ |
+| `get_menu` | One restaurant's dishes | ✔ |
+| `add_to_cart` | Add a dish; every rule is checked | ✔ |
+| `view_cart` | Cart with exact prices and delivery time | ✔ |
+| `preview_order` | The complete order and a confirmation id that ends after five minutes | ✔ |
+| `place_order` | Order it, with that id (simulated) | ✔ |
+| `track_order` | Status and time of arrival | ✔ |
+| `cancel_order` | Cancel, as long as the kitchen has not started | ✔ |
+| `update_cart_item`, `remove_cart_item`, `clear_cart` | Change quantity, replace, remove | |
+| `confirm_high_value_order` | The second confirmation above ₹2,000 | |
+| `list_orders` | Earlier orders | |
+
+An AI client must ask its user before it places an order. The tools say so in
+every description and result, but only the client can keep that promise
+([D-057](docs/DECISIONS.md)).
+
+## API at a glance
+
+| Address | Purpose | Login |
+|---|---|:---:|
+| `POST /api/eval/token` | A new isolated user for an evaluation; answers exactly `{"token": "..."}` | no |
+| `POST /api/auth/register`, `/login`, `/logout`, `GET /api/auth/me` | Accounts | |
+| `GET`, `PATCH /api/profile` | Diet, allergies, budget, address | yes |
+| `GET /api/restaurants`, `/api/dishes`, `/api/restaurants/{id}/menu`, `/api/cities`, `/api/cuisines` | Search; with a login, your profile is applied | optional |
+| `/api/cart`, `/api/cart/items` | Cart | yes |
+| `/api/orders`, `/api/orders/preview`, `/api/orders/confirm-high-value` | Preview, order, track, cancel | yes |
+| `/api/agent/conversations` | The assistant, as a stream of events | yes |
+| `/mcp` | MCP server | yes |
+| `GET /health`, `/ready` | Is it running? Is the database there? | no |
+
+Every field, rule and error code, with examples for PowerShell and curl:
+[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
+
+## Settings
+
+All settings are environment variables, explained one by one in
+[`.env.example`](.env.example). The most important ones:
+
+| Variable | Meaning |
+|---|---|
+| `GROQ_API_KEY` | Key for the language model. Stays on the server |
+| `GROQ_MODEL` | One model or several, separated by commas. The next ones step in when the first is at its limit |
+| `DATABASE_URL` | SQLite file (default) or PostgreSQL |
+| `JWT_SECRET` | Signs the login tokens. Production refuses to start with the default |
+| `ENFORCE_OPENING_HOURS` | `false` lets you order at night |
+| `CORS_ORIGINS`, `FRONTEND_URL`, `MCP_PUBLIC_URL`, `MCP_INTERNAL_URL` | Addresses, needed as soon as it runs somewhere else |
+| `CONFIRMATION_TTL_SECONDS` | How long a preview can be confirmed (300) |
+| `TAX_RATE_BASIS_POINTS`, `DELIVERY_FEE_*` | GST and delivery fee |
+
+## Tests
+
+| What | Result on 23 December 2026 |
+|---|---|
+| Backend with SQLite, and again with PostgreSQL 16 | 1,887 passed on each, 0 failed |
+| Frontend (Vitest) | 121 passed, 0 failed |
+| Browser tests (Playwright), desktop and phone | 38 passed, 0 failed, 2 skipped on purpose |
+
+These tests use a scripted model. How well the real one understands people is
+measured by the evaluation above.
+
+```powershell
+# Everything, as the CI does it
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+
+# Or one part
+cd backend;  .\.venv\Scripts\python.exe -m pytest
+cd frontend; npm test
+cd frontend; npx playwright install chromium; npm run test:e2e
+
+# The evaluation with the real model (uses your Groq quota)
+cd backend;  .\.venv\Scripts\python.exe scripts\run_evaluation.py --name my-run --intents 1-5
+```
+
+What is tested, and the log of all results, also the failed ones:
+[`docs/TESTING.md`](docs/TESTING.md).
+
+## Project layout
+
+```
+backend/
+  app/
+    api/          REST routes: thin, no rules in here
+    mcp_server/   the MCP server: tools, schemas, token check
+    agent/        the ordering agent: loop, prompt, limits, approvals, Groq
+    services/     the rules: accounts, search, cart, orders
+    domain/       pure calculations: prices, delivery time, diet, opening hours
+    models/       database tables;  alembic/ has the migrations
+  evaluation/     simulated customer and judge for the evaluation
+  scripts/        dataset, seed, chat in a terminal, MCP check, evaluation
+  tests/          unit, integration, security
+frontend/
+  src/            pages, components, chat, cart, API client
+  tests/, e2e/    Vitest and Playwright
+data/             official dataset (downloaded, not committed) and its manifest
+evals/            results of every evaluation run, model prices
+docs/             see below
+```
 
 ## Documentation
 
 | Document | What it covers |
 |---|---|
-| [AGENTS.md](AGENTS.md) | Project rules and requirements (source of truth) |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | System design and security model |
-| [docs/PROGRESS.md](docs/PROGRESS.md) | Phase status, results, open issues |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Architectural decisions and reasons |
-| [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Beginner-friendly code tour |
-| [docs/API_CONTRACT.md](docs/API_CONTRACT.md) | REST endpoints and MCP tools |
-| [docs/DATASET.md](docs/DATASET.md) | Official dataset: schema, quality, policies |
-| [docs/TESTING.md](docs/TESTING.md) | Test strategy, commands and results |
-| [docs/EVALUATION.md](docs/EVALUATION.md) | Evaluation method and results |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, data model, security |
+| [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | The code explained for beginners, phase by phase |
+| [docs/API_CONTRACT.md](docs/API_CONTRACT.md) | REST and MCP in full detail |
+| [docs/EVALUATION.md](docs/EVALUATION.md) | How the assistant is measured, results, failures and corrections |
+| [docs/TESTING.md](docs/TESTING.md) | Requirement audit, tests, results |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Why it is built this way: 73 decisions |
+| [docs/DATASET.md](docs/DATASET.md) | The official data, its quality and its traps |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | What is done, what is open |
+| [AGENTS.md](AGENTS.md) | The project's rules |
 
-## Safety note
+## Known limits
 
-This is a simulated platform. It never makes real payments or real food
-purchases. Secrets (JWT secret, Groq API key) live only in the backend's
-environment and are never sent to the browser.
+- **Not deployed yet.** There is no live link so far.
+- **Groq's free plan** allows 100 requests a day for each model, shared by all
+  users: enough to try it, not for many people at once.
+- **A language model can misunderstand you.** Then you get a wrong suggestion, but
+  not a wrong order: you see everything before you confirm.
+- **Delivery time is simulated:** preparation time plus straight-line distance at
+  20 km/h. No traffic, no weather.
+- **Run one server process.** Open confirmations of the chat and the rate limits
+  are kept in memory.
+- The dataset has no pictures, so the dishes are drawings.
+
+---
+
+This is a simulated platform. It never takes payments and never buys food.

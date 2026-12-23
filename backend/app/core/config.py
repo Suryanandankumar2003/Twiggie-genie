@@ -121,17 +121,23 @@ class Settings(BaseSettings):
     idempotency_ttl_hours: int = Field(default=24, ge=1, le=168)
 
     # --- LLM (server-side only; never sent to the browser) -----------------
-    # The agent uses Groq (D-062). The model must support tool calling.
+    # The agent uses Groq (D-062). The model must support tool calling. Several
+    # models, separated by commas: the first one answers, the next ones step in
+    # when it is at its limit or out of order (D-068). Groq calls Qwen a "preview"
+    # model, which may disappear at short notice, so it comes last.
     groq_api_key: SecretStr = SecretStr("")
-    groq_model: str = "qwen/qwen3.8-27b"
+    groq_model: str = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
 
     # --- The ordering agent (Phase 8, D-059) --------------------------------
     # Model calls per user message; the last one may not call tools.
     agent_max_steps: int = Field(default=8, ge=2, le=20)
     agent_llm_timeout_seconds: int = Field(default=45, ge=5, le=300)
+    # At the AI provider's limit: up to this long, waiting is better for the user
+    # than an error. The evaluation sets more, so that no answer is lost.
+    agent_llm_max_wait_seconds: int = Field(default=60, ge=0, le=86_400)
     agent_tool_timeout_seconds: int = Field(default=15, ge=1, le=60)
     # Everything the model may do for one user message, together.
-    agent_turn_timeout_seconds: int = Field(default=120, ge=10, le=600)
+    agent_turn_timeout_seconds: int = Field(default=120, ge=10, le=86_400)
     # Per user, because every message costs tokens.
     agent_messages_per_minute: int = Field(default=20, ge=1, le=10_000)
 
@@ -264,7 +270,7 @@ class Settings(BaseSettings):
 
         if not self.groq_api_key.get_secret_value():
             problems.append("GROQ_API_KEY is required")
-        if not self.groq_model:
+        if not self.groq_models:
             problems.append("GROQ_MODEL is required")
 
         if not self.cors_origins:
@@ -288,6 +294,11 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------------
     # Convenience properties.
     # ------------------------------------------------------------------------
+
+    @property
+    def groq_models(self) -> list[str]:
+        """GROQ_MODEL as a list, the preferred model first."""
+        return [name.strip() for name in self.groq_model.split(",") if name.strip()]
 
     @property
     def is_production(self) -> bool:

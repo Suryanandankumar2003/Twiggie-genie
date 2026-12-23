@@ -54,6 +54,16 @@ export interface ConfirmationRequest {
   address: string
 }
 
+/** One order would cost more than the budget. Only the user can allow that. */
+export interface BudgetRequest {
+  /** What it would cost, with GST and delivery. */
+  total: number
+  limit: number
+  /** What the two buttons say to the genie; `{amount}` stands for the allowed amount. */
+  allow_text: string
+  keep_text: string
+}
+
 export interface ConversationDetail extends Conversation {
   request_limits: RequestLimits
   confirmation_request: ConfirmationRequest | null
@@ -90,6 +100,7 @@ export type AgentEvent =
     }
   | { type: 'cart'; data: Record<string, unknown> }
   | { type: 'clarification'; data: { question: string; options: string[] } }
+  | { type: 'budget_request'; data: BudgetRequest }
   | { type: 'confirmation_request'; data: ConfirmationRequest }
   | { type: 'confirmation_reset'; data: { reason: string } }
   | { type: 'order'; data: PlacedOrder }

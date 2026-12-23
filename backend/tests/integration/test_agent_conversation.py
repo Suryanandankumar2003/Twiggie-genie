@@ -9,9 +9,10 @@ from typing import Any
 import pytest
 
 from app.agent.llm import Chunk, LlmError
-from tests.agent_support import AgentLab, call
+from tests.agent_support import AgentLab, Chat, Reply, call
 from tests.cart_support import (
     CHICKEN,
+    DAL_TADKA,
     EGG_DOSA,
     JAIN_THALI,
     MASALA_DOSA,
@@ -32,7 +33,7 @@ def test_from_a_wish_to_a_tracked_order(agent: AgentLab) -> None:
     )
     assert found.tools == [("search_restaurants", None)]
     assert found.one("tool_call")["label"] == "Searching restaurants"
-    assert found.one("tool_call")["arguments"]["max_price"] == 300
+    assert found.one("tool_call")["arguments"]["max_total"] == 300
     assert found.text == "I found Masala Dosa for ₹120."
 
     added = chat.say(
@@ -169,11 +170,11 @@ def test_limits_from_the_first_message_apply_to_every_later_search(agent: AgentL
     )
     reply = chat.say(
         "show me others",
-        call("search_restaurants", max_price=5000, diet="nonveg", exclude_allergens=["soy"]),
+        call("search_restaurants", max_total=5000, diet="nonveg", exclude_allergens=["soy"]),
         "More options.",
     )
     arguments = reply.one("tool_call")["arguments"]
-    assert arguments["max_price"] == 300
+    assert arguments["max_total"] == 300
     assert arguments["max_eta_minutes"] == 60
     assert arguments["diet"] == "veg"
     assert arguments["exclude_allergens"] == ["peanut", "soy"]
@@ -267,6 +268,228 @@ def test_budget_and_eta_end_with_the_order_but_food_safety_stays(agent: AgentLab
     assert chat.detail()["request_limits"] == {"allergens": ["peanut"]}
 
 
+def test_limits_the_model_invents_are_dropped(agent: AgentLab) -> None:
+    """Found by the first evaluation run: for ten portions and a budget of ₹400
+    the model searched for dishes below ₹40."""
+    chat = agent.user(budget=400)
+    invented = call("search_restaurants", query="dosa", max_price=40, max_eta_minutes=20)
+    reply = chat.say("order 10 dosas for the office", invented, "Here.")
+    arguments = reply.one("tool_call")["arguments"]
+    assert not {"max_price", "max_eta_minutes", "max_total"} & set(arguments)
+    limit = call("set_request_limits", max_total=80)
+    assert chat.say("you choose", limit, "Ok.").tools == [
+        ("set_request_limits", "limit_not_stated")
+    ]
+    # What the user did say is kept, even in words our own patterns do not know.
+    stated = call("search_restaurants", query="dosa", max_price=150)
+    reply = chat.say("each dosa should cost 150 or so", stated, "Here.")
+    assert reply.one("tool_call")["arguments"]["max_price"] == 150
+
+
+def test_setting_the_same_limits_again_changes_and_shows_nothing(agent: AgentLab) -> None:
+    chat = agent.user(allergens=["peanuts"])
+    same = call("set_request_limits", max_total=300, add_allergens=[])
+    reply = chat.say("a dosa under 300", same, "Which one?")
+    assert reply.tools == []  # code had already understood "under 300"
+    [answer] = agent.llm.last_answers()
+    assert "Nothing changed" in answer["result"]["note"]
+
+
+def test_the_model_learns_that_food_was_left_out_for_safety(agent: AgentLab) -> None:
+    chat = agent.user(allergens=["peanuts"])
+    chat.say("peanut chutney dosa", call("search_restaurants", query="peanut chutney"), "Sorry.")
+    [answer] = agent.llm.last_answers()
+    assert any("1 contain peanut" in note for note in answer["result"]["applied"]["notes"])
+
+
+# --- no invented dishes ---------------------------------------------------------------------
+
+INVENTED = (
+    "\n2. **Truffle Dosa** - Green Tiffin, ₹350\n3. Dream Curry - Spice Hub, ₹420\n\nWhich one?"
+)
+
+
+def test_a_dish_that_no_tool_returned_never_reaches_the_user(agent: AgentLab) -> None:
+    """Found with the real model: after an empty search it listed five dishes,
+    with restaurants and prices, that do not exist."""
+    chat = agent.user()
+    reply = chat.say(
+        "a dosa please",
+        call("search_restaurants", query="masala dosa"),
+        "Here you go:\n1. Masala Dosa - Spice Route, ₹120" + INVENTED,
+        "That is the only one.",
+    )
+    assert reply.text.startswith("Here you go:\n1. Masala Dosa - Spice Route, ₹120\n")
+    assert reply.text.endswith("That is the only one.")
+    assert not {"Truffle", "Tiffin", "Dream", "Which"} & set(reply.text.replace("*", " ").split())
+    earlier, note = agent.llm.requests[-1]["messages"][-2:]
+    assert earlier["content"].endswith("₹120\n") and "Truffle" not in earlier["content"]
+    assert note["content"].startswith("[APP NOTE") and "Truffle Dosa" in note["content"]
+    # The saved conversation holds what the user saw, and "the first" means it.
+    assert "Truffle" not in chat.detail()["messages"][-1]["content"]
+    chat.say("the first one", "Ok.")
+    assert agent.llm.context()["recently_shown_dishes"][0]["name"] == "Masala Dosa"
+
+
+def test_an_empty_argument_means_not_given(agent: AgentLab) -> None:
+    """Found with the real model: "" for the cuisine cost it a refused search."""
+    search = call("search_restaurants", query="dosa", cuisine="", sort="", max_spice=None)
+    reply = agent.user().say("a dosa", search, "Here.")
+    assert reply.tools == [("search_restaurants", None)]
+    assert not {"cuisine", "max_spice"} & set(reply.one("tool_call")["arguments"])
+
+
+def test_allergens_in_a_search_count_under_either_name(agent: AgentLab) -> None:
+    """Found with the real model: our facts say "allergens", the tool does not."""
+    chat = agent.user(allergens=["peanuts"])
+    search = call("search_restaurants", query="dosa", allergens=["egg"], exclude_allergens=["soy"])
+    reply = chat.say("no egg please, a dosa", search, "Here.")
+    assert reply.tools == [("search_restaurants", None)]
+    assert set(reply.one("tool_call")["arguments"]["exclude_allergens"]) == {"egg", "soy"}
+    [answer] = agent.llm.last_answers()
+    assert {"peanut", "egg", "soy"} == set(answer["result"]["applied"]["excluded_allergens"])
+
+
+def test_a_model_that_keeps_inventing_dishes_is_stopped(agent: AgentLab) -> None:
+    chat = agent.user()
+    reply = chat.say("something nice", *["Try these:" + INVENTED] * 3)
+    assert reply.one("error")["code"] == "agent_gave_up"
+    assert "Truffle" not in reply.raw
+    assert chat.say("hello?", "Hello!").text == "Hello!"
+
+
+def test_alternatives_of_an_empty_search_can_be_offered_and_ordered(agent: AgentLab) -> None:
+    chat = agent.user(allergens=["peanuts"])
+    reply = chat.say(
+        "peanut chutney dosa",
+        call("search_restaurants", query="peanut chutney dosa"),
+        "It contains peanut, which you avoid. Instead:\n1. Masala Dosa - Spice Route, ₹120",
+    )
+    assert reply.one("tool_result")["summary"] == "Nothing matches; 5 other dishes would suit you"
+    [answer] = agent.llm.last_answers()
+    offered = answer["result"]["alternatives"]
+    assert "something else" in offered["note"]
+    # For "something nice" the real model offered them instead of asking.
+    assert "ask_clarifying_question" in offered["note"]
+    assert offered["dishes"][0]["name"] == "Masala Dosa"
+    assert offered["dishes"][0]["restaurant"] == "Spice Route"
+    assert not any("peanut" in (d["allergens"] or []) for d in offered["dishes"])
+    assert reply.text.endswith("Masala Dosa - Spice Route, ₹120")
+    added = chat.say("the first one", call("add_to_cart", dish_id=MASALA_DOSA), "Added.")
+    assert added.tools == [("add_to_cart", None)]
+
+
+# --- "order it": the dish and the preview in one step ---------------------------------------
+
+
+def test_order_now_shows_the_preview_without_another_model_call(agent: AgentLab) -> None:
+    chat = agent.user()
+    chat.find()
+    add = call("add_to_cart", dish_id=MASALA_DOSA, quantity=2, order_now=True)
+    reply = chat.say("order two masala dosas", add)
+    assert reply.tools == [("add_to_cart", None), ("preview_order", None)]
+    assert "order_now" not in reply.all("tool_call")[0]["arguments"]
+    assert reply.state == "awaiting_confirmation"
+    assert chat.orders() == []  # a preview is not an order
+    assert chat.say("yes").state == "order_placed"
+
+
+def test_order_now_when_the_preview_is_refused(agent: AgentLab) -> None:
+    chat = agent.user()
+    chat.say("under 290 please", call("search_restaurants", query="dosa"), "Here.")
+    add = call("add_to_cart", dish_id=MASALA_DOSA, quantity=2, order_now=True)  # payable 298
+    reply = chat.say("order two of those", add, "That is ₹298, above your ₹290.")
+    assert reply.tools == [("add_to_cart", None), ("preview_order", "request_limit_exceeded")]
+    [answer] = agent.llm.last_answers()
+    assert answer["result"]["total"] == TWO_DOSAS_TOTAL
+    assert answer["preview"]["error"]["code"] == "request_limit_exceeded"
+    assert reply.state == "shopping"
+
+
+# --- above the budget: only the user can allow more ------------------------------------------
+
+
+@pytest.fixture
+def over_budget(agent: AgentLab) -> tuple[Chat, Reply]:
+    chat = agent.user(budget=250)
+    chat.find()
+    add = call("add_to_cart", dish_id=MASALA_DOSA, quantity=2)  # payable 298
+    return chat, chat.say("order two masala dosas", add)  # code answers, not the model
+
+
+def _allow(chat: Chat, amount: float) -> None:
+    """What the Allow button does first: the cart's own endpoint, with the user's login."""
+    body = {"max_total": amount}
+    assert chat.request("PUT", "/api/cart/budget-authorization", json=body).status_code == 200
+
+
+def test_above_the_budget_the_user_is_asked_with_the_exact_amount(
+    over_budget: tuple[Chat, Reply],
+) -> None:
+    chat, reply = over_budget
+    assert reply.tools == [("add_to_cart", "budget_exceeded")]
+    request = reply.one("budget_request")
+    assert (request["total"], request["limit"]) == (TWO_DOSAS_TOTAL, 250)
+    assert "2 x Masala Dosa" in reply.text and "₹298.00" in reply.text and "₹250.00" in reply.text
+    assert reply.state == "shopping"
+    assert chat.cart()["items"] == []
+    assert chat.detail()["messages"][-1]["tool_payload"]["kind"] == "budget_request"
+
+
+def test_allowing_the_amount_repeats_the_step_without_the_model(
+    over_budget: tuple[Chat, Reply],
+) -> None:
+    chat, reply = over_budget
+    _allow(chat, 298)
+    going_on = chat.say(reply.one("budget_request")["allow_text"].format(amount="₹298"))
+    assert going_on.tools == [("add_to_cart", None), ("preview_order", None)]
+    assert going_on.one("confirmation_request")["total"] == TWO_DOSAS_TOTAL
+    assert chat.orders() == []  # allowing an amount approves no order
+    assert chat.say("yes").state == "order_placed"
+    # For that order only: the next cart has the usual budget again.
+    assert chat.cart()["budget"]["limit"] == 250
+
+
+def test_saying_it_without_allowing_it_changes_nothing(over_budget: tuple[Chat, Reply]) -> None:
+    chat, reply = over_budget
+    sentence = reply.one("budget_request")["allow_text"].format(amount="₹298")
+    again = chat.say(sentence, call("add_to_cart", dish_id=MASALA_DOSA, quantity=2))
+    assert again.tools == [("add_to_cart", "budget_exceeded")]
+    assert again.one("budget_request")["total"] == TWO_DOSAS_TOTAL
+    assert chat.cart()["items"] == []
+
+
+def test_allowing_too_little_asks_again(over_budget: tuple[Chat, Reply]) -> None:
+    chat, reply = over_budget
+    _allow(chat, 260)
+    sentence = reply.one("budget_request")["allow_text"].format(amount="₹260")
+    again = chat.say(sentence, call("add_to_cart", dish_id=MASALA_DOSA, quantity=2))
+    assert again.one("budget_request")["limit"] == 260
+
+
+def test_an_old_budget_question_is_forgotten(over_budget: tuple[Chat, Reply]) -> None:
+    chat, reply = over_budget
+    chat.say(reply.one("budget_request")["keep_text"], "Shall I add only one?")
+    _allow(chat, 298)
+    late = chat.say(reply.one("budget_request")["allow_text"].format(amount="₹298"), "For what?")
+    assert late.tools == []
+    assert chat.cart()["items"] == []
+
+
+def test_a_budget_lowered_after_the_preview_is_asked_about_too(agent: AgentLab) -> None:
+    chat = agent.user(budget=400)
+    chat.add(MASALA_DOSA, 2)
+    chat.preview()
+    chat.request("PATCH", "/api/profile", json={"default_budget": 250})
+    reply = chat.say("yes")
+    assert reply.tools == [("preview_order", "budget_exceeded")]
+    assert reply.one("budget_request")["total"] == TWO_DOSAS_TOTAL
+    _allow(chat, 300)
+    going_on = chat.say(reply.one("budget_request")["allow_text"].format(amount="₹300"))
+    assert going_on.one("confirmation_request")["total"] == TWO_DOSAS_TOTAL
+    assert chat.orders() == []
+
+
 # --- languages ----------------------------------------------------------------------------
 
 
@@ -293,16 +516,17 @@ def test_preview_and_approval_in_the_users_language(
 
 
 def test_a_refused_tool_is_explained_to_the_model_which_recovers(agent: AgentLab) -> None:
-    chat = agent.user(budget=200)
-    chat.find()
+    chat = agent.user()
+    chat.add(MASALA_DOSA)
     reply = chat.say(
-        "two dosas",
-        call("add_to_cart", dish_id=MASALA_DOSA, quantity=2),
-        call("add_to_cart", dish_id=MASALA_DOSA),
-        "Two are above your budget, so I added one.",
+        "a dal as well",
+        call("add_to_cart", dish_id=DAL_TADKA),
+        call("add_to_cart", dish_id=JAIN_THALI),
+        "The dal is from another restaurant, so I added a thali.",
     )
-    assert reply.tools == [("add_to_cart", "budget_exceeded"), ("add_to_cart", None)]
-    assert lines(chat.cart()) == {MASALA_DOSA: 1}
+    assert reply.tools == [("add_to_cart", "cart_has_other_restaurant"), ("add_to_cart", None)]
+    assert "one restaurant" in agent.llm.requests[-2]["messages"][-1]["content"]
+    assert lines(chat.cart()) == {MASALA_DOSA: 1, JAIN_THALI: 1}
 
 
 def test_invalid_arguments_are_refused_before_mcp(agent: AgentLab) -> None:

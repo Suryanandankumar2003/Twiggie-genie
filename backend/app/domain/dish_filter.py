@@ -18,7 +18,7 @@ permissive than them:
 
 Reason codes: ``unavailable``, ``diet``, ``veg_type``, ``allergen:<code>``,
 ``allergens_unknown``, ``allergen_unverifiable:<word>``, ``price``,
-``spice_too_low``, ``spice_too_high``, ``dish_rating``, ``eta``,
+``total``, ``spice_too_low``, ``spice_too_high``, ``dish_rating``, ``eta``,
 ``eta_unknown``, ``name``.
 """
 
@@ -35,10 +35,13 @@ from app.domain.dietary import (
     dish_suits_diet,
 )
 
-# Words that carry no meaning in a food search ("chinese food for me").
+# Words that carry no meaning in a food search ("chinese food for me"). Meal
+# times are among them: no dish name says when to eat it. Diet and allergy words
+# are NOT: ignoring "jain" would show dishes that are not Jain-friendly.
 STOPWORDS = frozenset(
     {"a", "an", "and", "any", "dish", "dishes", "food", "for", "i", "in", "me", "of",
-     "or", "order", "please", "some", "something", "the", "to", "want", "with"}
+     "or", "order", "please", "some", "something", "the", "to", "want", "with",
+     "breakfast", "brunch", "lunch", "dinner", "supper", "meal", "meals", "snack", "snacks"}
 )  # fmt: skip
 MAX_QUERY_TOKENS = 8
 _WORD = re.compile(r"[a-z0-9]+")
@@ -67,6 +70,20 @@ def search_tokens(query: str | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(words))[:MAX_QUERY_TOKENS]
 
 
+def words_said_by_filters(
+    diet: Diet | None, min_spice: int | None, max_spice: int | None
+) -> set[str]:
+    """Search words that a filter already expresses, so no name has to contain them:
+    "spicy dosa" with min_spice, "jain lunch" for a Jain profile. Without the filter
+    they count like any other word, because then nothing else would respect them."""
+    return (
+        ({"jain"} if diet is Diet.JAIN else set())
+        | ({"vegetarian"} if diet in (Diet.JAIN, Diet.VEG) else set())
+        | ({"spicy"} if min_spice is not None else set())
+        | ({"mild"} if max_spice is not None else set())
+    )
+
+
 def _token_matches(token: str, words: list[str]) -> bool:
     # Prefix match ("chick" finds "chicken"), and a plural "biryanis" also
     # finds "biryani".
@@ -90,6 +107,10 @@ class DishCriteria:
     # Real allergies the data cannot check (fish, sesame, ...): P12.
     unverifiable_allergens: frozenset[str] = frozenset()
     max_price_paise: int | None = None
+    # The most ONE portion may cost with taxes and delivery (D-069). A budget
+    # is compared with the payable total when ordering, so a search must do it
+    # too: otherwise it offers dishes that are then refused.
+    max_total_paise: int | None = None
     min_dish_rating: float | None = None
     min_spice: int | None = None
     max_spice: int | None = None
@@ -103,9 +124,14 @@ def dish_rejection_reasons(
     criteria: DishCriteria,
     *,
     eta_minutes: int | None = None,
+    total_paise: int | None = None,
     searchable_text: str | None = None,
 ) -> list[str]:
     """Why ``dish`` does not match ``criteria`` ([] = it matches).
+
+    ``total_paise`` is what one portion costs delivered. While the delivery
+    distance is unknown there is no such amount, and only the price can be
+    compared.
 
     ``searchable_text`` is what the name search looks in; by default the
     dish name. Searches pass "dish name + cuisine", so "chinese noodles"
@@ -124,6 +150,10 @@ def dish_rejection_reasons(
     reasons.extend(_allergen_reasons(dish, criteria))
     if criteria.max_price_paise is not None and dish.price_paise > criteria.max_price_paise:
         reasons.append("price")
+    elif criteria.max_total_paise is not None and (
+        (dish.price_paise if total_paise is None else total_paise) > criteria.max_total_paise
+    ):
+        reasons.append("total")
     if criteria.min_spice is not None and dish.spice_level < criteria.min_spice:
         reasons.append("spice_too_low")
     if criteria.max_spice is not None and dish.spice_level > criteria.max_spice:

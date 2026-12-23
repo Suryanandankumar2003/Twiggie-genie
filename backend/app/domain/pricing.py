@@ -103,6 +103,11 @@ class CartPricing:
 EMPTY_CART_PRICING = CartPricing(0, 0, 0)
 
 
+def total_for_one(price_paise: int, distance_km: float, policy: FeePolicy) -> int:
+    """What a single portion costs if nothing else is ordered: the payable total."""
+    return price_cart([PriceLine(price_paise, 1)], distance_km, policy).total_paise
+
+
 def price_cart(lines: list[PriceLine], distance_km: float | None, policy: FeePolicy) -> CartPricing:
     """Price a cart. ``distance_km`` is the delivery distance; it is needed
     (not None) whenever the cart has items."""

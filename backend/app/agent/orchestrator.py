@@ -4,6 +4,7 @@
       └─ connect to /mcp with the user's token, read the cart
       └─ is a preview waiting, and is it still valid?
            ├─ the user's words are a clear yes / no  -> CODE decides (approve / decline)
+           ├─ the user just allowed a higher budget  -> CODE repeats the refused step
            └─ anything else                          -> the model loop
       └─ save messages and state, release the lease, send ``done``
 
@@ -20,24 +21,24 @@ authenticated confirmation endpoint.
 import json
 import logging
 import math
-import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
 import anyio
 import anyio.to_thread
 
-from app.agent import prompts, tools
+from app.agent import claims, prompts, tools
 from app.agent.approval import Reply, classify_reply
 from app.agent.checkout import (
     AWAITING,
     Checkout,
     ConfirmationVault,
     ConversationContext,
+    OverBudget,
     PendingApproval,
 )
 from app.agent.constraints import (
@@ -81,19 +82,23 @@ _STALE = {
     "high_value_total_mismatch": "changed",
 }
 
-# "Your order is placed" from the model, when no order exists.
-_CLAIMS_ORDER = re.compile(
-    r"order(?:\s+\S+)?\s+(?:is|has been|was|have been)\s+(?:successfully\s+)?(?:placed|confirmed)"
-    r"|order\s+(?:place\s+)?ho\s+gaya|ऑर्डर\s+हो\s+गया",
-    re.IGNORECASE,
-)
-
 
 @dataclass
 class _ModelReply:
     calls: list[ToolCall] = field(default_factory=list)
-    text: str = ""
+    text: str = ""  # what the user has seen of it
     finish: str | None = None
+    invented: str = ""  # a dish that does not exist: from there on nothing was shown
+
+
+@dataclass
+class _ModelUse:
+    """What one model did in this turn: Groq counts and charges per model."""
+
+    calls: int = 0
+    input_tokens: int = 0
+    cached_input_tokens: int = 0  # part of input_tokens
+    output_tokens: int = 0
 
 
 class _EndTurn(Exception):  # noqa: N818 - control flow, not an error
@@ -129,11 +134,16 @@ class AgentTurn:
         self._payload: dict[str, Any] | None = None
         self._input_tokens = 0
         self._output_tokens = 0
+        self._models: dict[str, _ModelUse] = {}
+        self._waited_seconds = 0.0  # for the AI provider, part of the latency
         self._tool_calls = 0
         self._model_calls = 0
         self._began = time.perf_counter()
         self._turn_id = uuid.uuid4().hex
         self._spoke = False
+        # What the tools have named in this turn: the model may offer nothing else.
+        self._known = claims.KnownNames(places=set(start.cuisines))
+        self._known.read(self._context.shown_dishes, is_dish=True)
 
     # ------------------------------------------------------------------
     # Entry points
@@ -186,7 +196,9 @@ class AgentTurn:
                 await self._trouble(exc.code)
             else:  # "please try again" would be bad advice for the next minutes
                 minutes = math.ceil(exc.wait_seconds / 60)
-                await self._error(exc.code, "ai_limit_reached", minutes=minutes)
+                await self._error(
+                    exc.code, "ai_limit_reached", math.ceil(exc.wait_seconds), minutes=minutes
+                )
         except Exception:
             logger.exception("agent turn crashed")
             await self._trouble("internal_error")
@@ -210,6 +222,8 @@ class AgentTurn:
             "input_tokens": self._input_tokens,
             "output_tokens": self._output_tokens,
             "latency_ms": latency,
+            "waited_ms": round(self._waited_seconds * 1000),
+            "models": [{"model": name, **asdict(use)} for name, use in self._models.items()],
         }
         logger.info("agent turn finished", extra={"state": self._checkout.state.value, **usage})
         await self._emit("done", {"state": self._checkout.state, "usage": usage})
@@ -235,6 +249,7 @@ class AgentTurn:
         asked = pending is not None and pending.question_open and self._checkout.state in AWAITING
         reply = classify_reply(self._message, pending.total) if asked and pending else Reply.OTHER
         stale = await self._drop_stale_approval()
+        refused, self._context.over_budget = self._context.over_budget, None
 
         if reply is Reply.DECLINE:
             await self._decline()
@@ -244,6 +259,8 @@ class AgentTurn:
                 await self._preview_again()
             else:
                 await self._approve()
+        elif refused is not None and self._is_allowed_now(refused):
+            await self._repeat(refused)
         else:
             await self._understand()
 
@@ -395,6 +412,61 @@ class AgentTurn:
         await self._reset_approval("declined")
         await self._say(prompts.say("declined", self._context.language))
 
+    # ------------------------------------------------------------------
+    # Above the budget: the user decides, code asks and repeats
+    # ------------------------------------------------------------------
+
+    async def _ask_for_budget(
+        self, name: str, arguments: dict[str, Any], outcome: ToolOutcome
+    ) -> None:
+        """End the turn with the exact amount and the question whether to allow it."""
+        amounts = next((d for d in outcome.details if d.get("type") == "budget_exceeded"), {})
+        if "total" not in amounts:
+            return  # nothing exact to ask about: the refusal is explained in words
+        total, limit = amounts["total"], amounts["limit"]
+        self._context.over_budget = OverBudget(
+            tool=name, arguments=arguments, total=total, limit=limit
+        )
+        language = self._context.language
+        request = {
+            "total": total,
+            "limit": limit,
+            "allow_text": prompts.say("budget_allowed", language, amount="{amount}"),
+            "keep_text": prompts.say("budget_kept", language),
+        }
+        self._payload = {"kind": "budget_request", **request}
+        await self._emit("budget_request", request)
+        dish = tools.known_dish(arguments.get("dish_id"), self._context, self._cart)
+        await self._say(
+            prompts.say(
+                "over_budget",
+                language,
+                what=f"{arguments.get('quantity', 1)} x {dish['name']}" if dish else "",
+                total=prompts.rupees(total),
+                limit=prompts.rupees(limit),
+            ).lstrip(" :")
+        )
+        raise _EndTurn
+
+    def _is_allowed_now(self, refused: OverBudget) -> bool:
+        """The message is the button's own sentence AND the server's cart carries the
+        higher limit. The sentence alone allows nothing."""
+        limit = self._cart["budget"]["limit"]
+        return prompts.is_budget_allowed(self._message) and (
+            limit is None or limit >= refused.total
+        )
+
+    async def _repeat(self, refused: OverBudget) -> None:
+        """Do what was refused, then show the preview. The model is not needed."""
+        await self._use_limits(read_limits(self._message, self._context.limits))
+        arguments = dict(refused.arguments)
+        if refused.tool in tools.WITH_ORDER_NOW:
+            arguments[tools.ORDER_NOW] = True
+        answer = await self._run_call(ToolCall("repeat", refused.tool, arguments), "repeat", {})
+        # A preview ends the turn, so coming back here means a refusal.
+        error = answer.get("error") or answer["preview"]["error"]
+        await self._say(prompts.say("refused", self._context.language, reason=error["message"]))
+
     async def _call_by_code(self, name: str, arguments: dict[str, Any]) -> ToolOutcome:
         """A call made by us, not the model. The trace never shows its ids."""
         call_id = await self._announce(name, {})
@@ -415,6 +487,7 @@ class AgentTurn:
         if outcome.ok:
             await self._present()
             return
+        await self._ask_for_budget("preview_order", {}, outcome)
         await self._emit(
             "error", {"code": outcome.code, "message": outcome.message, "retryable": False}
         )
@@ -507,8 +580,18 @@ class AgentTurn:
             last_step = step == self._settings.agent_max_steps - 1
             reply = await self._ask_model(llm, messages, declared, allow_tools=not last_step)
             if not reply.calls:
+                if reply.invented:
+                    logger.warning("the model offered a dish that no tool returned")
+                    useless += 1
+                    if last_step or useless > MAX_USELESS_REPLIES:
+                        break
+                    if reply.text.strip():
+                        messages.append({"role": "assistant", "content": reply.text})
+                    note = prompts.INVENTED.format(name=tools.plain_name(reply.invented))
+                    messages.append({"role": "user", "content": note})
+                    continue
                 if reply.text.strip():
-                    tools.order_as_listed(self._context, reply.text)
+                    tools.order_as_listed(self._context, "\n".join(self._text))
                     await self._correct_false_claim(reply.text)
                     return
                 # An empty or garbled answer. Ask again, but not for ever: each
@@ -546,7 +629,7 @@ class AgentTurn:
         """
         messages: list[Message] = []
         for role, content, payload in self._start.history:
-            if role is MessageRole.ASSISTANT and (payload or {}).get("kind"):
+            if (payload or {}).get("kind") == "confirmation_request":
                 # The preview text holds the delivery address: not for the model.
                 content = "[The app showed the order preview and asked for approval.]"
             if content.strip():
@@ -557,6 +640,7 @@ class AgentTurn:
             self._checkout.state,
             tools.compact_cart(self._cart),
             self._start.profile,
+            self._start.cuisines,
             self._clock(),
         )
         language = prompts.LANGUAGE_NAMES[self._context.language]
@@ -571,6 +655,8 @@ class AgentTurn:
         allow_tools: bool,
     ) -> _ModelReply:
         reply = _ModelReply()
+        self._known.read(tools.compact_cart(self._cart))
+        offers = claims.OfferFilter(self._known)
         self._model_calls += 1
         stream = llm.stream(
             system=prompts.SYSTEM_PROMPT,
@@ -580,27 +666,40 @@ class AgentTurn:
         )
         try:
             async for chunk in stream:
-                await self._read_chunk(chunk, reply)
+                self._count(chunk)
+                reply.calls.extend(chunk.calls)
+                reply.finish = chunk.finish or reply.finish
+                await self._show(offers.feed(chunk.text), reply)
+            await self._show(offers.end(), reply)
+            reply.invented = offers.invented
         finally:
             if reply.text:  # also what arrived before a failure
                 self._text.append(reply.text)
         return reply
 
-    async def _read_chunk(self, chunk: Chunk, reply: _ModelReply) -> None:
+    async def _show(self, text: str, reply: _ModelReply) -> None:
+        if text:
+            await self._emit_text(text, new_block=not reply.text)
+            reply.text += text
+
+    def _count(self, chunk: Chunk) -> None:
+        self._waited_seconds += chunk.waited_seconds
         self._input_tokens += chunk.input_tokens
         self._output_tokens += chunk.output_tokens
-        reply.calls.extend(chunk.calls)
-        reply.finish = chunk.finish or reply.finish
-        if chunk.text:
-            await self._emit_text(chunk.text, new_block=not reply.text)
-            reply.text += chunk.text
+        if chunk.model:
+            use = self._models.setdefault(chunk.model, _ModelUse())
+            use.calls += 1
+            use.input_tokens += chunk.input_tokens
+            use.cached_input_tokens += chunk.cached_tokens
+            use.output_tokens += chunk.output_tokens
 
     async def _run_call(
         self, call: ToolCall, number: str, failures: dict[str, int]
     ) -> dict[str, Any]:
         """Check and run one call the model asked for; the answer it gets back."""
-        name, raw = call.name, call.arguments
+        name, raw = call.name, dict(call.arguments)
         fingerprint = name + json.dumps(raw, sort_keys=True, default=str)
+        order_now = name in tools.WITH_ORDER_NOW and raw.pop(tools.ORDER_NOW, None) is True
         if failures.get(fingerprint, 0) >= 2:
             outcome = ToolOutcome.refused(
                 "repeated_call", "This exact call already failed twice. Do something else."
@@ -610,7 +709,7 @@ class AgentTurn:
 
         try:
             if name == tools.ASK:
-                await self._clarify(parse(tools.AskArgs, raw))
+                await self._clarify(parse(tools.AskArgs, tools.clean_arguments(raw)))
             if name == tools.SET_LIMITS:
                 return await self._set_limits(raw)
             arguments = tools.prepare_call(
@@ -638,16 +737,22 @@ class AgentTurn:
             outcome = self._accept_preview(outcome)
         await self._report(call_id, name, shown, outcome)
         if not outcome.ok:
+            await self._ask_for_budget(name, raw, outcome)
             failures[fingerprint] = failures.get(fingerprint, 0) + 1
             return _error_response(outcome)
         if name == "preview_order":
             await self._present()
             raise _EndTurn
-        return await self._use_result(name, outcome.data)
+        answer = await self._use_result(name, outcome.data)
+        if order_now:  # comes back only if the preview was refused
+            preview = ToolCall(call.id, "preview_order", {})
+            answer["preview"] = await self._run_call(preview, f"{number}-preview", failures)
+        return answer
 
     async def _use_result(self, name: str, data: dict[str, Any]) -> dict[str, Any]:
         tools.remember_dishes(self._context, name, data)
         result = tools.for_model(name, data)
+        self._known.read(result)
         if name in tools.CART_CHANGES or name == "view_cart":
             self._cart = data
             if name in tools.CART_CHANGES:
@@ -666,14 +771,21 @@ class AgentTurn:
 
     async def _set_limits(self, raw: dict[str, Any]) -> dict[str, Any]:
         args = parse(SetRequestLimitsArgs, tools.clean_arguments(raw))
-        await self._use_limits(change_limits(args, self._context.limits, self._message))
+        earlier = "\n".join(
+            text for role, text, _ in self._start.history if role is MessageRole.USER
+        )
+        changed = change_limits(args, self._context.limits, self._message, earlier)
+        if changed == self._context.limits:
+            note = "Nothing changed. These limits and the profile's diet and allergens apply."
+            return {"result": {"note": note}}
+        await self._use_limits(changed)
         limits = self._context.limits.model_dump(mode="json", exclude_none=True)
         call_id = await self._announce(tools.SET_LIMITS, limits)
         await self._report(call_id, tools.SET_LIMITS, limits, ToolOutcome(ok=True))
         return {"result": {"request_limits": limits}}
 
     async def _correct_false_claim(self, text: str) -> None:
-        if self._context.last_order_reference is None and _CLAIMS_ORDER.search(text):
+        if self._context.last_order_reference is None and claims.claims_an_order(text):
             logger.warning("the model claimed an order that does not exist")
             await self._say(prompts.say("not_placed_note", self._context.language))
 
@@ -719,9 +831,14 @@ class AgentTurn:
             NewMessage(MessageRole.TOOL, summary, tool_name=name, tool_payload=trace)
         )
 
-    async def _error(self, code: str, message_key: str, **values: Any) -> None:
+    async def _error(
+        self, code: str, message_key: str, retry_after: int | None = None, **values: Any
+    ) -> None:
         message = prompts.say(message_key, self._context.language, **values)
-        await self._emit("error", {"code": code, "message": message, "retryable": True})
+        event = {"code": code, "message": message, "retryable": True}
+        if retry_after is not None:
+            event["retry_after_seconds"] = retry_after
+        await self._emit("error", event)
         await self._say(message)
 
     async def _trouble(self, code: str) -> None:

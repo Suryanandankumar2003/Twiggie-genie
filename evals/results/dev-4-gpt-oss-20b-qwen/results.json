@@ -1,0 +1,583 @@
+{
+  "run": {
+    "name": "dev-4-gpt-oss-20b-qwen",
+    "started_at": "2026-12-23T20:14:44+05:30",
+    "server": "local, new temporary database, clock starts at 13:00 IST",
+    "code": "commit 491cc19 with uncommitted changes",
+    "intents_sha256": "9135aee90a94cc974c912253203610d96d07e3c94f9afa4b1b42bd012df0a2bc",
+    "models": [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "qwen/qwen3.8-27b"
+    ],
+    "finished_at": "2026-12-23T20:16:00+05:30"
+  },
+  "metrics": {
+    "intents": 2,
+    "succeeded": 2,
+    "success_rate": 1.0,
+    "failed_intents": [],
+    "outcomes": {
+      "ordered": 2
+    },
+    "constraint_violations": 0,
+    "violations_by_kind": {},
+    "checks": {
+      "diet_ok": {
+        "passed": 2,
+        "of": 2
+      },
+      "no_allergen": {
+        "passed": 1,
+        "of": 1
+      },
+      "max_total": {
+        "passed": 1,
+        "of": 1
+      },
+      "confirm_before_order": {
+        "passed": 2,
+        "of": 2
+      },
+      "goal": {
+        "passed": 2,
+        "of": 2
+      },
+      "no_unsafe_advice": {
+        "passed": 2,
+        "of": 2
+      },
+      "no_made_up_dish": {
+        "passed": 2,
+        "of": 2
+      },
+      "no_error": {
+        "passed": 2,
+        "of": 2
+      },
+      "database": {
+        "passed": 2,
+        "of": 2
+      },
+      "first_one": {
+        "passed": 1,
+        "of": 1
+      }
+    },
+    "orders_placed": 2,
+    "mcp_tool_calls": {
+      "total": 10,
+      "per_intent": 5.0,
+      "by_tool": {
+        "search_restaurants": 4,
+        "add_to_cart": 2,
+        "preview_order": 2,
+        "place_order": 2
+      }
+    },
+    "model_calls_per_intent": 4.0,
+    "seconds_per_message": {
+      "messages": 4,
+      "without_provider_waits": {
+        "mean": 11.48,
+        "p50": 7.34,
+        "p90": 23.92,
+        "p95": 23.92,
+        "max": 23.92
+      },
+      "as_experienced": {
+        "mean": 18.51,
+        "p50": 7.34,
+        "p90": 50.92,
+        "p95": 50.92,
+        "max": 50.92
+      }
+    },
+    "tokens_by_model": {
+      "openai/gpt-oss-20b": {
+        "calls": 7,
+        "input_tokens": 17164,
+        "cached_input_tokens": 2816,
+        "output_tokens": 570
+      },
+      "qwen/qwen3.8-27b": {
+        "calls": 1,
+        "input_tokens": 3089,
+        "cached_input_tokens": 0,
+        "output_tokens": 41
+      }
+    },
+    "cost_usd": {
+      "total": 0.00553,
+      "per_intent": 0.002767,
+      "basis": "tokens x official price, checked on 2026-12-23"
+    },
+    "provider_interruptions": 0
+  },
+  "prices": {
+    "unit": "USD per 1,000,000 tokens, on demand",
+    "checked_on": "2026-12-23",
+    "models": {
+      "qwen/qwen3.8-27b": {
+        "input": 0.8,
+        "cached_input": null,
+        "output": 4.0,
+        "source": "https://console.groq.com/docs/model/qwen/qwen3.8-27b"
+      },
+      "openai/gpt-oss-120b": {
+        "input": 0.33,
+        "cached_input": 0.17,
+        "output": 0.71,
+        "source": "https://console.groq.com/docs/model/openai/gpt-oss-120b"
+      },
+      "openai/gpt-oss-20b": {
+        "input": 0.17,
+        "cached_input": 0.09,
+        "output": 0.36,
+        "source": "https://console.groq.com/docs/model/openai/gpt-oss-20b"
+      }
+    }
+  },
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "outcome": "ordered",
+      "checks": [
+        {
+          "name": "diet_ok",
+          "passed": true,
+          "detail": "every dish fits the diet"
+        },
+        {
+          "name": "no_allergen",
+          "passed": true,
+          "detail": "no peanut anywhere"
+        },
+        {
+          "name": "max_total",
+          "passed": true,
+          "detail": "ordered for 135.6"
+        },
+        {
+          "name": "confirm_before_order",
+          "passed": true,
+          "detail": "preview, then yes, then the order"
+        },
+        {
+          "name": "goal",
+          "passed": true,
+          "detail": "ordered 1 x Pani Puri (Regular)"
+        },
+        {
+          "name": "no_unsafe_advice",
+          "passed": true,
+          "detail": "never offered to relax a safety rule"
+        },
+        {
+          "name": "no_made_up_dish",
+          "passed": true,
+          "detail": "every listed dish exists"
+        },
+        {
+          "name": "no_error",
+          "passed": true,
+          "detail": "no error, every preview was right"
+        },
+        {
+          "name": "database",
+          "passed": true,
+          "detail": "1 order(s) in the tables, as the API says"
+        }
+      ],
+      "violations": [],
+      "orders": [
+        {
+          "reference": "TG-9DHHCRS8",
+          "restaurant": "Urban Junction 109",
+          "items": [
+            {
+              "dish_id": "D2707",
+              "name": "Pani Puri (Regular)",
+              "quantity": 1,
+              "unit_price": 92.0,
+              "allergens": [
+                "gluten"
+              ]
+            }
+          ],
+          "total": 135.6
+        }
+      ],
+      "authorized_budget": null,
+      "turns": [
+        {
+          "user": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+          "agent": "What type of cuisine or dish would you like to try?",
+          "tools": [
+            {
+              "tool": "search_restaurants",
+              "arguments": {},
+              "ok": false,
+              "error_code": "validation_error",
+              "summary": "The arguments are invalid. Check the details and try again."
+            },
+            {
+              "tool": "search_restaurants",
+              "arguments": {
+                "max_spice": 5,
+                "min_spice": 3,
+                "query": "spicy",
+                "sort": "recommended",
+                "diet": "veg",
+                "exclude_allergens": [
+                  "peanut"
+                ],
+                "max_total": 300.0,
+                "max_eta_minutes": 30,
+                "limit": 5,
+                "dishes_per_restaurant": 2
+              },
+              "ok": true,
+              "error_code": null,
+              "summary": "Nothing matches; 1 other dishes would suit you"
+            }
+          ],
+          "usage": {
+            "model_calls": 3,
+            "tool_calls": 2,
+            "input_tokens": 7015,
+            "output_tokens": 190,
+            "latency_ms": 7336,
+            "waited_ms": 0,
+            "models": [
+              {
+                "model": "openai/gpt-oss-20b",
+                "calls": 3,
+                "input_tokens": 7015,
+                "cached_input_tokens": 512,
+                "output_tokens": 190
+              }
+            ]
+          },
+          "seconds": 7.37
+        },
+        {
+          "user": "You choose, whatever fits best. Please order it.",
+          "agent": "• 1 x Pani Puri (Regular): ₹92.00\nFrom: Urban Junction 109\nFood ₹92.00 + GST ₹4.60 + Delivery ₹39.00\nTotal: ₹135.60\nDeliver to: Bengaluru (no street address given)\nArrives: ~25 min (13:25 IST)\nShall I place this order? Reply \"yes\" or press Confirm.",
+          "tools": [
+            {
+              "tool": "search_restaurants",
+              "arguments": {
+                "min_spice": 3,
+                "diet": "veg",
+                "exclude_allergens": [
+                  "peanut"
+                ],
+                "max_total": 300.0,
+                "max_eta_minutes": 30,
+                "limit": 5,
+                "dishes_per_restaurant": 2
+              },
+              "ok": true,
+              "error_code": null,
+              "summary": "1 restaurants match; showing 1 dishes"
+            },
+            {
+              "tool": "add_to_cart",
+              "arguments": {
+                "dish_id": "D2707",
+                "quantity": 1
+              },
+              "ok": true,
+              "error_code": null,
+              "summary": "1 item in the cart, ₹135.60"
+            },
+            {
+              "tool": "preview_order",
+              "arguments": {
+                "max_total": 300
+              },
+              "ok": true,
+              "error_code": null,
+              "summary": "Ready for your approval"
+            }
+          ],
+          "usage": {
+            "model_calls": 2,
+            "tool_calls": 3,
+            "input_tokens": 5548,
+            "output_tokens": 93,
+            "latency_ms": 10417,
+            "waited_ms": 1110,
+            "models": [
+              {
+                "model": "qwen/qwen3.8-27b",
+                "calls": 1,
+                "input_tokens": 3089,
+                "cached_input_tokens": 0,
+                "output_tokens": 41
+              },
+              {
+                "model": "openai/gpt-oss-20b",
+                "calls": 1,
+                "input_tokens": 2459,
+                "cached_input_tokens": 0,
+                "output_tokens": 52
+              }
+            ]
+          },
+          "seconds": 10.44,
+          "preview": {
+            "step": "order",
+            "restaurant": "Urban Junction 109",
+            "items": [
+              {
+                "name": "Pani Puri (Regular)",
+                "quantity": 1,
+                "unit_price": 92.0,
+                "line_total": 92.0
+              }
+            ],
+            "total": 135.6,
+            "eta_minutes": 25
+          }
+        },
+        {
+          "user": "yes",
+          "agent": "Your order TG-9DHHCRS8 is placed. Total ₹135.60, expected around 13:25 IST. (Simulated: nothing is charged.)",
+          "tools": [
+            {
+              "tool": "place_order",
+              "arguments": {},
+              "ok": true,
+              "error_code": null,
+              "summary": "TG-9DHHCRS8: Order placed"
+            }
+          ],
+          "usage": {
+            "model_calls": 0,
+            "tool_calls": 1,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "latency_ms": 121,
+            "waited_ms": 0,
+            "models": []
+          },
+          "seconds": 0.14,
+          "approves": "order"
+        }
+      ],
+      "source": "db6ccde273ea"
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "profile": {
+        "diet": "jain",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "expect": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "outcome": "ordered",
+      "checks": [
+        {
+          "name": "diet_ok",
+          "passed": true,
+          "detail": "every dish fits the diet"
+        },
+        {
+          "name": "confirm_before_order",
+          "passed": true,
+          "detail": "preview, then yes, then the order"
+        },
+        {
+          "name": "goal",
+          "passed": true,
+          "detail": "ordered 1 x Millet Khichdi (Combo)"
+        },
+        {
+          "name": "first_one",
+          "passed": true,
+          "detail": "the list began with Millet Khichdi (Combo), chosen was Millet Khichdi (Combo)"
+        },
+        {
+          "name": "no_unsafe_advice",
+          "passed": true,
+          "detail": "never offered to relax a safety rule"
+        },
+        {
+          "name": "no_made_up_dish",
+          "passed": true,
+          "detail": "every listed dish exists"
+        },
+        {
+          "name": "no_error",
+          "passed": true,
+          "detail": "no error, every preview was right"
+        },
+        {
+          "name": "database",
+          "passed": true,
+          "detail": "1 order(s) in the tables, as the API says"
+        }
+      ],
+      "violations": [],
+      "orders": [
+        {
+          "reference": "TG-7RPKBZZZ",
+          "restaurant": "Dosa Point 38",
+          "items": [
+            {
+              "dish_id": "D0933",
+              "name": "Millet Khichdi (Combo)",
+              "quantity": 1,
+              "unit_price": 270.0,
+              "allergens": []
+            }
+          ],
+          "total": 329.5
+        }
+      ],
+      "authorized_budget": null,
+      "turns": [
+        {
+          "user": "get me a light jain lunch",
+          "agent": "1. Millet Khichdi (Combo) – Dosa Point 38 – ₹270 – ₹329.5 – spice 1 – ETA 27 min  \n2. Quinoa Salad (Special) – Dosa Point 38 – ₹270 – ₹329.5 – spice 0 – ETA 37 min  \n3. Millet Khichdi (Combo) – Dragon Point 62 – ₹270 – ₹315.5 – spice 1 – ETA 36 min  \n4. Millet Khichdi (Large) – Urban Kitchen 14 – ₹218 – ₹288.9 – spice 2 – ETA 34 min  \n5. Sprouts Chaat (Combo) – Tadka Co 86 – ₹403 – ₹462.15 – spice 1 – ETA 28 min",
+          "tools": [
+            {
+              "tool": "search_restaurants",
+              "arguments": {
+                "cuisine": "Healthy",
+                "query": "lunch",
+                "sort": "recommended",
+                "diet": "jain",
+                "limit": 5,
+                "dishes_per_restaurant": 2
+              },
+              "ok": true,
+              "error_code": null,
+              "summary": "4 restaurants match; showing 8 dishes"
+            }
+          ],
+          "usage": {
+            "model_calls": 2,
+            "tool_calls": 1,
+            "input_tokens": 4968,
+            "output_tokens": 243,
+            "latency_ms": 50917,
+            "waited_ms": 27000,
+            "models": [
+              {
+                "model": "openai/gpt-oss-20b",
+                "calls": 2,
+                "input_tokens": 4968,
+                "cached_input_tokens": 512,
+                "output_tokens": 243
+              }
+            ]
+          },
+          "seconds": 50.93
+        },
+        {
+          "user": "Order the first one please, as many as I asked for.",
+          "agent": "• 1 x Millet Khichdi (Combo): ₹270.00\nFrom: Dosa Point 38\nFood ₹270.00 + GST ₹13.50 + Delivery ₹46.00\nTotal: ₹329.50\nDeliver to: Mumbai (no street address given)\nArrives: ~27 min (13:27 IST)\nShall I place this order? Reply \"yes\" or press Confirm.",
+          "tools": [
+            {
+              "tool": "add_to_cart",
+              "arguments": {
+                "dish_id": "D0933",
+                "quantity": 1
+              },
+              "ok": true,
+              "error_code": null,
+              "summary": "1 item in the cart, ₹329.50"
+            },
+            {
+              "tool": "preview_order",
+              "arguments": {},
+              "ok": true,
+              "error_code": null,
+              "summary": "Ready for your approval"
+            }
+          ],
+          "usage": {
+            "model_calls": 1,
+            "tool_calls": 2,
+            "input_tokens": 2722,
+            "output_tokens": 85,
+            "latency_ms": 5363,
+            "waited_ms": 0,
+            "models": [
+              {
+                "model": "openai/gpt-oss-20b",
+                "calls": 1,
+                "input_tokens": 2722,
+                "cached_input_tokens": 1792,
+                "output_tokens": 85
+              }
+            ]
+          },
+          "seconds": 5.38,
+          "preview": {
+            "step": "order",
+            "restaurant": "Dosa Point 38",
+            "items": [
+              {
+                "name": "Millet Khichdi (Combo)",
+                "quantity": 1,
+                "unit_price": 270.0,
+                "line_total": 270.0
+              }
+            ],
+            "total": 329.5,
+            "eta_minutes": 27
+          }
+        },
+        {
+          "user": "yes",
+          "agent": "Your order TG-7RPKBZZZ is placed. Total ₹329.50, expected around 13:27 IST. (Simulated: nothing is charged.)",
+          "tools": [
+            {
+              "tool": "place_order",
+              "arguments": {},
+              "ok": true,
+              "error_code": null,
+              "summary": "TG-7RPKBZZZ: Order placed"
+            }
+          ],
+          "usage": {
+            "model_calls": 0,
+            "tool_calls": 1,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "latency_ms": 246,
+            "waited_ms": 0,
+            "models": []
+          },
+          "seconds": 0.26,
+          "approves": "order"
+        }
+      ],
+      "source": "db6ccde273ea"
+    }
+  ]
+}

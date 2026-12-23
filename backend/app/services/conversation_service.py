@@ -22,6 +22,7 @@ from app.db.session import begin_change
 from app.domain.money import paise_to_rupees
 from app.models import Conversation, ConversationMessage, User
 from app.models.enums import ConversationState, MessageRole
+from app.services.catalog_service import list_cuisines
 from app.services.order_service import profile_fingerprint
 
 HISTORY_MESSAGES = 12  # what the model sees of earlier turns
@@ -64,6 +65,7 @@ class TurnStart:
     history: list[tuple[MessageRole, str, dict[str, Any] | None]]
     profile: dict[str, Any] = field(default_factory=dict)
     profile_fingerprint: str = ""
+    cuisines: list[str] = field(default_factory=list)  # that exist in the user's city
 
 
 def create(session: Session, user: User) -> Conversation:
@@ -149,6 +151,7 @@ def begin_turn(
         history=history,
         profile=_profile_for_model(user),
         profile_fingerprint=profile_fingerprint(user),
+        cuisines=_cuisines(session, user),
     )
     session.commit()
     return start
@@ -197,6 +200,11 @@ def _append(
                 created_at=now,
             )
         )
+
+
+def _cuisines(session: Session, user: User) -> list[str]:
+    city = user.profile.city if user.profile else None
+    return [cuisine.name for cuisine in list_cuisines(session, city).items]
 
 
 def _profile_for_model(user: User) -> dict[str, Any]:

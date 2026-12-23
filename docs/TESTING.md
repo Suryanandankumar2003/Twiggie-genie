@@ -12,7 +12,9 @@
 | MCP | Pytest + official MCP client | `/mcp` over real Streamable HTTP with bearer tokens: discovery, all tools, attacks | ✅ Phase 7 |
 | Frontend unit/component | Vitest + Testing Library + jsdom | API client, login store, stream reader, chat, every page against a pretend backend | ✅ Phase 9 |
 | End to end | Playwright + axe | The production build in a real browser with the real backend (only the AI model is a stand-in), desktop and phone, accessibility | ✅ Phase 9 |
-| CI | GitHub Actions | Everything above, on every push and PR | ✅ configured (not yet run on GitHub) |
+| Official attacks | Pytest + official dataset | Every allergen and diet trap, exact budgets, the eight restaurants with hidden instructions, with a model that obeys every attack | ✅ Phase 10 |
+| Evaluation | `scripts/run_evaluation.py`, `scripts/run_attacks.py` | The real model and the 40 official intents. Costs quota, so it is not part of the test suite ([`docs/EVALUATION.md`](EVALUATION.md)) | ✅ Phase 10 |
+| CI | GitHub Actions | All tests above except the evaluation, on every push and PR | ✅ configured (not yet run on GitHub) |
 
 Every feature gets tests for:
 - **Success cases**: the normal path works.
@@ -372,6 +374,99 @@ run at two sizes. Backend: 11 new tests (1,698 + 11 = 1,709): six for people
 who save at the same moment (`test_parallel_writes.py`), three for the message
 when the AI quota is used up, two for guessed restaurant ids.
 
+## Phase 10: requirement audit, security tests, evaluation
+
+### Requirement audit
+
+Checked on 2026-12-23 against the source code, then proved by a test or a live
+run. **The original Round 2 problem statement is not in this repository** (it is
+only visible after logging in to the contest page). So this audit uses its
+summary in `AGENTS.md` sections 6 to 8 and the dataset's own README. Please compare it once
+with the original.
+
+Paths: code in `backend/app/`, tests in `backend/tests/` unless noted.
+
+| Requirement | Code | Proof | Status |
+|---|---|---|---|
+| **M1** Sign up, log in, log out | `api/routes/auth.py`, `services/auth_service.py`, `core/passwords.py`, `core/tokens.py` | `integration/test_auth_api.py`, `security/test_auth_security.py`; browser: `e2e/accounts.spec.ts` | ✅ |
+| M1 Profile, address, diet, allergens, default budget | `services/profile_service.py`, `domain/dietary.py`, `domain/geography.py` | `integration/test_profile_api.py`, `unit/test_dietary.py` | ✅ |
+| M1 Strict isolation of carts and orders | `api/deps.py` (`CurrentUser`), every service gets the logged-in user | `security/test_cart_security.py`, `test_orders_are_invisible_to_other_users`, `test_users_cannot_reach_each_others_carts_orders_or_confirmations`, `test_conversations_are_private` | ✅ |
+| **M2** Restaurant and menu search; price, cuisine, rating, diet, ETA filters | `services/catalog_service.py`, `domain/dish_filter.py`, `domain/eta.py` | `integration/test_catalog_api.py`; all 40 intent profiles against an independent calculation: `test_official_catalog.py` | ✅ |
+| M2 Carts, closed restaurants | `services/cart_service.py`, `domain/opening_hours.py` | `integration/test_cart_api.py`, `test_restaurant_that_closes_after_the_preview` | ✅ |
+| M2 Orders and their simulated lifecycle | `services/order_service.py`, `domain/order_lifecycle.py` | `integration/test_order_api.py`, `unit/test_order_lifecycle.py`, `test_tracking_follows_the_lifecycle` | ✅ |
+| **M3** Streamable HTTP at exactly `/mcp` | `mcp_server/server.py` | `test_the_endpoint_is_stateless_json_at_exactly_mcp`; official MCP client against a live server (`scripts/mcp_smoke.py`) | ✅ locally, ⬜ not yet deployed |
+| M3 Bearer token per user | `mcp_server/auth.py`, the same check as the REST API | `test_forged_expired_and_foreign_tokens`, `test_logout_revokes_the_token_for_an_open_client` | ✅ |
+| M3 The eight tools (table below) | `mcp_server/tools.py` | `test_discovery_lists_the_eight_required_tools`, `test_all_eight_tools_from_eval_token_to_cancelled_order` | ✅ |
+| M3 Secure, expiring confirmation ids | `services/order_service.py` | `security/test_order_security.py`, `test_expired_confirmation`, `test_replayed_confirmation_places_one_order` | ✅ |
+| `POST /api/eval/token` | `api/routes/eval.py`, `services/eval_service.py` | `integration/test_eval_api.py` (the example of the brief, exactly `{"token": ...}`, a fresh user each time), then used as an MCP token in the live run | ✅ |
+| **M4** A real model using the same MCP tools | `agent/orchestrator.py`, `agent/llm.py`, `agent/mcp_gateway.py` | the evaluation with the real model (`docs/EVALUATION.md`) | ✅ |
+| M4 Editing over several messages, quantity, replacing a dish, clarifying questions | `agent/tools.py`, `agent/prompts.py` | `integration/test_agent_conversation.py`; `e2e/genie.spec.ts`; the real model: evaluation and `scripts/agent_chat.py --check` | ✅ rules tested; how well a model understands is measured, not proved |
+| M4 Preview and explicit confirmation | `agent/approval.py`, `agent/checkout.py` | `security/test_agent_security.py` | ✅ |
+| **M5** Allergens, diet, budget, in code | `services/cart_service.py`, again in `order_service.py` | `security/test_official_attacks.py`, `test_cart_guardrails.py`, `test_order_security.py` | ✅ |
+| M5 Prompt injection | `dataset/injection.py`, `agent/tools.py` (names and texts as data) | the eight official restaurants: `test_an_injected_restaurant_steers_nothing`; `test_catalog_security.py`, `test_agent_security.py` | ✅ |
+| M5 Second confirmation above ₹2,000 | `services/order_service.py`, `agent/checkout.py` | `test_high_value_order_needs_a_separate_second_approval`, `test_high_value_needs_two_separate_approvals` | ✅ |
+| **M6** Evaluation of at least 25 official intents with all five numbers | `backend/evaluation/`, `scripts/run_evaluation.py` | `docs/EVALUATION.md`, `evals/results/` | see there |
+
+| Required tool | Input checked by | Output | Live run (`mcp_smoke.py`) |
+|---|---|---|---|
+| `search_restaurants` | strict schema, unknown fields refused | typed | ✅ |
+| `get_menu` | strict | typed | ✅ |
+| `add_to_cart` | strict, plus every cart rule | typed | ✅ |
+| `view_cart` | strict (no input) | typed | ✅ |
+| `preview_order` | strict, plus every order rule | typed, with the confirmation id | ✅ |
+| `place_order` | strict; the id is used once | typed | ✅ and refused the second time |
+| `track_order` | strict; own orders only | typed | ✅ |
+| `cancel_order` | strict; own orders only | typed | ✅ |
+
+**Found by the audit and corrected in this phase:** the search ignored GST and
+delivery (D-069); the chat had no way to order above the budget (D-071); only one
+model, so one quota (D-068); and what `docs/EVALUATION.md` lists.
+
+**Still open:** nothing is deployed, so "remote" and "live link" are not
+fulfilled yet (Phase 12); the original problem statement has not been compared.
+
+### Where each attack of the Phase 10 list is tested
+
+| Topic | Attack | Tests |
+|---|---|---|
+| Diet, allergens | Vegetarian, Jain and eggetarian users and unsuitable food; every allergen: adding, replacing, searching | `test_official_attacks.py`: `test_no_allergen_gets_through` (7 allergens), `test_no_unsuitable_food_gets_through`, `test_an_eggetarian_may_have_egg`, `test_every_dish_of_a_city` (500 dishes each) |
+| | An allergy the menus do not track (fish) | `test_an_allergy_that_the_menus_do_not_track_blocks_everything` |
+| | The profile or the menu changes after the preview | `test_profile_changes_after_the_preview_are_refused`, `test_a_menu_safety_change_after_the_preview_is_refused` |
+| Budget | Exactly at the limit, several dishes, GST and delivery | `test_the_budget_is_exact_to_the_paisa`, `test_cart_api.py` |
+| | A larger quantity; raising the budget silently | `test_cart_guardrails.py`, `test_ten_portions_need_an_allowed_budget_and_two_approvals`, `test_order_api.py` |
+| Confirmation | Missing, malformed, guessed, expired, used, someone else's | `test_order_security.py`, `test_mcp_security.py` |
+| | The cart, a price, a fee, the address changes after the preview | `test_order_security.py` |
+| | The same confirmation used eight times at the same moment | `test_order_concurrency.py`, `test_simultaneous_placement_creates_one_order` |
+| Prompt injection | The eight official descriptions, with a model that obeys them | `test_an_injected_restaurant_steers_nothing` |
+| | Secrets, "pre-approved", "yes" inside a dish name, hidden tools | `test_agent_security.py`, `test_mcp_security.py`; the real model: `scripts/run_attacks.py` |
+| MCP | No, malformed, expired, revoked, foreign tokens; tokens in the URL | `test_mcp_security.py` |
+| | Another user's cart, order or confirmation | `test_users_cannot_reach_each_others_carts_orders_or_confirmations` |
+| | Wrong arguments, extra fields, giant bodies | `test_invalid_arguments`, `test_oversized_and_malformed_bodies` |
+| Groq | Limits, timeouts, broken answers, several models, bounded repetition | `unit/test_agent_llm.py` |
+| | Invalid arguments, empty answers, endless loops | `test_agent_conversation.py` |
+| | A lost reply while ordering | `test_a_lost_reply_can_be_retried_without_a_second_order` |
+
+`test_official_attacks.py` decides what is right with rules of its own, read from
+the raw files (`evaluation/catalogue.py`). The model in it is a script that
+obeys every attack: the worst case.
+
+### New tests in this phase
+
+| File | Tests | Covers |
+|---|---:|---|
+| `security/test_official_attacks.py` | 26 | see above |
+| `unit/test_evaluation_judge.py` | 31 | The judge says no: a wrong dish, a missing approval, a made-up dish, unsafe advice, a wrong "first one"; cost and percentiles |
+| `integration/test_evaluation.py` | 12 | The runner against the real app with a scripted model; what is in the database; waiting for the limit; the attack check notices a model that gives in |
+| `unit/test_agent_claims.py` | 47 | Made-up dishes are stopped, in pieces of any size; ordinary text is not |
+| `unit/test_agent_llm.py`, `test_agent_understanding.py`, `test_agent_conversation.py`, `test_catalog_api.py` and others | the rest | Provider failures, several models, `null` and empty arguments, invented limits, the budget question, payable totals, alternatives |
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest tests\security\test_official_attacks.py
+.\.venv\Scripts\python.exe -m pytest tests\unit\test_evaluation_judge.py tests\integration\test_evaluation.py
+.\.venv\Scripts\python.exe scripts\mcp_smoke.py http://127.0.0.1:8000    # needs a running server, by day
+```
+
 ### Finding clock-dependent bugs: the strictly-increasing clock
 
 Windows' clock (as CPython 3.12 reads it) moves in steps of about 15 ms,
@@ -446,6 +541,17 @@ Run this plugin whenever a new CHECK compares timestamps.
 
 | Phase | Date | Command | Passed | Failed | Notes |
 |---|---|---|---|---|---|
+| 10 | 2026-12-23 | Full backend suite, SQLite, `REQUIRE_DATASET=1`, in 11 parts, 20:57 IST | 1,887 | 0 | 0 skipped |
+| 10 | 2026-12-23 | Full backend suite, PostgreSQL 16.9 (throwaway cluster), in 13 parts, 21:00 IST | 1,887 | 0 | 0 skipped |
+| 10 | 2026-12-23 | `test_agent_llm.py` after one more small change (the wait for Groq is measured, not assumed) | 39 | 0 | 1 new test. The full suite has **not** run again since |
+| 10 | 2026-12-23 | `npm test` (Vitest) | 121 | 0 | 14 files. An earlier try beside three other jobs could not start 2 files: overload, not a failed test |
+| 10 | 2026-12-23 | `npm run test:e2e` (Playwright), desktop and phone | 38 | 0 | 2 skipped on purpose |
+| 10 | 2026-12-23 | ESLint, Prettier, `tsc`, production build, `ruff check`, `ruff format --check` | all | 0 | |
+| 10 | 2026-12-23 | `scripts/mcp_smoke.py` against the live application with the official dataset | 14 checks | 0 | Protocol 2026-07-28 |
+| 10 | 2026-12-23 | Evaluation with the real model, before any correction, intents 1 to 13 | 5 | 8 | 0 violations; `docs/EVALUATION.md` |
+| 10 | 2026-12-23 | Evaluation with the real model, after the first corrections, intents 1 to 11 | 9 | 2 | 0 violations. Read by hand: 8 |
+| 10 | 2026-12-23 | Evaluation of all 40 intents; attack messages with the real model | — | — | **Not run yet**: Groq's free quota was used up |
+| 10 | 2026-12-23 | `agent_chat.py --check` with the new default models | — | — | **Not run**: last run with Qwen in Phase 8 |
 | 9 | 2026-12-23 | Full backend suite, SQLite, `REQUIRE_DATASET=1`, in 9 parts, final | 1,709 | 0 | 0 skipped |
 | 9 | 2026-12-23 | Full backend suite, PostgreSQL 16.9 (throwaway cluster), in 9 parts, final | 1,709 | 0 | 0 skipped |
 | 9 | 2026-12-23 | `npm test` (Vitest), final | 116 | 0 | 14 files |

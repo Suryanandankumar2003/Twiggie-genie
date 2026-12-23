@@ -37,6 +37,18 @@ def normalize(text: str) -> str:
     return " ".join("".join(out).split())
 
 
+# Some models write names with special spaces and hyphens: "Rogan\u202fJosh". On
+# the screen that looks the same, but no comparison finds the dish any more.
+_LOOKALIKES = str.maketrans(
+    {**dict.fromkeys("\u00a0\u2007\u2009\u202f", " "), **dict.fromkeys("\u2010\u2011", "-")}
+)
+
+
+def plain_characters(text: str) -> str:
+    """Ordinary spaces and hyphens instead of their typographic lookalikes."""
+    return text.translate(_LOOKALIKES)
+
+
 def tokens(text: str) -> list[str]:
     return [t for t in normalize(text).split() if t != ","]
 

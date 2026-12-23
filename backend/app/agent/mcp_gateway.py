@@ -33,10 +33,13 @@ class ToolOutcome:
     data: dict[str, Any] = field(default_factory=dict)
     code: str = ""
     message: str = ""
+    details: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
-    def refused(cls, code: str, message: str) -> "ToolOutcome":
-        return cls(ok=False, code=code, message=message)
+    def refused(
+        cls, code: str, message: str, details: list[dict[str, Any]] | None = None
+    ) -> "ToolOutcome":
+        return cls(ok=False, code=code, message=message, details=details or [])
 
 
 # Repeating these after a lost reply is harmless: they only read, set a fixed
@@ -80,7 +83,7 @@ class McpGateway:
 def _refusal(content: list[Any]) -> ToolOutcome:
     try:
         error = json.loads(content[0].text)["error"]
-        return ToolOutcome.refused(str(error["code"]), str(error["message"]))
+        return ToolOutcome.refused(str(error["code"]), str(error["message"]), error.get("details"))
     except (LookupError, AttributeError, TypeError, ValueError):
         return ToolOutcome.refused("tool_error", "The tool reported an error.")
 

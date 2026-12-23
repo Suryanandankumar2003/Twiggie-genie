@@ -163,7 +163,7 @@ full JSON Schemas (input and output) come from `tools/list`.
 
 | # | Tool | Arguments (**required** in bold) | Returns |
 |---|---|---|---|
-| 1 | `search_restaurants` | `query`, `cuisine`, `city`, `diet`, `jain_only`, `veg_type`, `exclude_allergens`, `max_price`, `min_dish_rating`, `min_restaurant_rating`, `min_spice`, `max_spice`, `max_eta_minutes`, `include_closed`, `sort`, `dishes_per_restaurant` (3), `limit` (10), `offset` | Restaurants with their matching dishes |
+| 1 | `search_restaurants` | `query`, `cuisine`, `city`, `diet`, `jain_only`, `veg_type`, `exclude_allergens`, `max_price`, `max_total`, `min_dish_rating`, `min_restaurant_rating`, `min_spice`, `max_spice`, `max_eta_minutes`, `include_closed`, `sort`, `dishes_per_restaurant` (3), `limit` (10), `offset` | Restaurants with their matching dishes, or `alternatives` when nothing matches |
 | 2 | `get_menu` | **`restaurant_id`**, the same dish filters, `include_unsuitable`, `sort`, `limit` (25), `offset` | Suitable dishes; others only counted |
 | 3 | `add_to_cart` | **`dish_id`**, `quantity` (1), `idempotency_key` | The cart |
 | 4 | `view_cart` | none | The cart, re-checked now |
@@ -542,6 +542,7 @@ Seven read-only endpoints. The rules live in
 | **Diet** | The stricter of the profile diet and `diet` / `jain` (jain < veg < eggetarian < nonveg). Asking `diet=nonveg` on a veg profile keeps veg and adds a note | `diet` / `jain` |
 | **Allergens** | Profile allergens **plus** `exclude_allergens`. An untracked allergy (fish, sesame…) means no dish can be confirmed safe: nothing matches (P12), with a note | `exclude_allergens` |
 | **Max price per dish** | The lower of `max_price` and the profile's default budget (a dish above the whole budget can never fit in an order), with a note if the request asked for more | `max_price` |
+| **Max payable total** (D-069) | The lower of `max_total` and the default budget, compared with `total_for_one`: one portion with GST and delivery | `max_total` |
 | **City** | The profile city. A different `city` gives `422 city_not_your_delivery_city`; an alias of the same city is fine | `city` (optional: without it, every city is searched and there is no ETA) |
 | **Delivery location** (for ETA) | The saved delivery address (`delivery_address`, or `city_reference` when it is the city's reference point). `lat`/`lng` give `422 location_from_profile` | `lat`+`lng` inside the city (`request`), else the city's reference point (`city_reference`) |
 
@@ -557,6 +558,22 @@ words are checked **against the same dish**. A restaurant with a cheap slow
 dish and an expensive fast dish does **not** match "under ₹150 and within 25
 minutes" (tested). `matching_dishes` lists the dishes that matched.
 
+### When nothing matches (D-069)
+
+The result says why, and what there is instead:
+
+- `applied_filters.notes` counts the dishes that miss exactly **one** filter:
+  "Nothing matches everything. Changing only ONE thing would show this many
+  dishes: 3 without the search words; 2 for a higher total with GST and delivery
+  (from ₹312.4)." Cuisine, words, price, total, time, spice and rating are named
+  there; diet and allergens **never**.
+- If the wanted food exists but is not safe for this user: "Dishes like this
+  exist but were left out for safety: 5 contain shellfish; 2 do not fit the
+  diet. A search never relaxes a diet or an allergy."
+- `alternatives` (restaurants and dishes): up to five other dishes, with their
+  restaurant, that keep **every** rule. They are not what was searched for; a
+  client must say so. Empty whenever something matched.
+
 ### Query parameters
 
 Unknown parameters give `422` (a misspelt `max_prce` is refused, never
@@ -565,13 +582,14 @@ ignored). Lists accept `exclude_allergens=peanut,dairy` or a repeated
 
 | Parameter | Endpoints | Meaning |
 |---|---|---|
-| `q` | restaurants, dishes, menu | Up to 100 characters. Every word must match the start of a word (plural `biryanis` finds `Biryani`). **Dish search** looks in the dish name and cuisine (`chinese noodles`). **Restaurant search** also matches a restaurant by its own name or cuisine; then all its dishes that pass the other filters are listed. Otherwise a restaurant matches through dishes whose names match, so dish names are searchable here. Dish search never matches restaurant names (official names like "Dosa Co 25" belong to non-dosa kitchens). The **menu** looks in dish names. Words such as "food", "something", "for", "me" are ignored |
+| `q` | restaurants, dishes, menu | Up to 100 characters. Every word must match the start of a word (plural `biryanis` finds `Biryani`). **Dish search** looks in the dish name and cuisine (`chinese noodles`). **Restaurant search** also matches a restaurant by its own name or cuisine; then all its dishes that pass the other filters are listed. Otherwise a restaurant matches through dishes whose names match, so dish names are searchable here. Dish search never matches restaurant names (official names like "Dosa Co 25" belong to non-dosa kitchens). The **menu** looks in dish names. Words such as "food", "something", "for", "me" and meal times ("lunch", "dinner") are ignored. So is a word that a filter already says: `spicy` with `min_spice`, `mild` with `max_spice`, `jain` and `vegetarian` with that diet; `notes` names it |
 | `city` | restaurants, dishes, cuisines | A served city or alias (`Gurugram` → Delhi) |
 | `cuisine` | restaurants, dishes | Case-insensitive; unknown → `422 unknown_cuisine` listing the known ones |
 | `diet` | restaurants, dishes, menu | `veg`, `jain`, `eggetarian`, `nonveg` (synonyms accepted; vegan refused) |
 | `jain` | restaurants, dishes, menu | `true` = Jain-suitable only (same as `diet=jain`) |
 | `veg_type` | restaurants, dishes, menu | Exact classification: `veg`, `egg` or `nonveg` (unknown classifications never match) |
 | `max_price` | restaurants, dishes, menu | Rupees per dish, e.g. `300` or `299.50` (no exponents or signs), up to 100000 |
+| `max_total` | restaurants, dishes, menu | Rupees for one portion **delivered** (price + GST + delivery fee), same format. Without a delivery location the price alone is compared |
 | `min_dish_rating` | restaurants, dishes, menu | 0–5, the dish's own rating |
 | `min_restaurant_rating` | restaurants, dishes | 0–5, the restaurant's rating |
 | `min_spice`, `max_spice` | restaurants, dishes, menu | 0–5 inclusive (the dataset uses 0–5); `min_spice` ≤ `max_spice` |
@@ -614,13 +632,14 @@ many restaurants were hidden.
 - **Dish:** `id`, `restaurant_id`, `name`, `base_name`, `variant`, `price`
   (rupees), `price_paise`, `veg_type`, `jain_friendly`, `suitable_diets`,
   `spice_level`, `allergens` (`null` = unknown, never "none"),
-  `allergen_status`, `prep_minutes`, `rating`, `is_available` and
-  `eta_minutes`. `matches` and `reasons` are filled on `GET /api/dishes/{id}`
+  `allergen_status`, `prep_minutes`, `rating`, `is_available`,
+  `eta_minutes` and `total_for_one` (rupees for one portion with GST and
+  delivery; `null` without a delivery distance). `matches` and `reasons` are filled on `GET /api/dishes/{id}`
   and on menus with `include_unsuitable=true`.
 - **`reasons`** (why a dish does not suit you): `unavailable`, `diet`,
   `veg_type`, `allergen:<name>`, `allergens_unknown`,
-  `allergen_unverifiable:<word>`, `price`, `spice_too_low`, `spice_too_high`,
-  `dish_rating`, `eta`, `eta_unknown`, `name`.
+  `allergen_unverifiable:<word>`, `price`, `total`, `spice_too_low`,
+  `spice_too_high`, `dish_rating`, `eta`, `eta_unknown`, `name`.
 - **`listing_text`:** `{description, trust: "untrusted_restaurant_text",
   suspicious_content_removed}`. `description` is the cleaned
   `safe_description`. The raw dataset description (8 contain prompt
@@ -854,8 +873,10 @@ before the change can never be used to order. See "Orders" below.
 
 The default budget is a hard limit, and a large quantity is **never**
 taken as permission to exceed it: the add is refused with
-`422 budget_exceeded`, whose message says how to authorize. To go above it
-for one order, the user explicitly approves an amount:
+`422 budget_exceeded`, whose message says how to authorize. `details` holds
+the exact amounts, in rupees:
+`[{"field": "total", "type": "budget_exceeded", "message": "…", "total": 3612.5, "limit": 400.0}]`.
+To go above the budget for one order, the user explicitly approves an amount:
 
 | | |
 |---|---|
@@ -1110,18 +1131,19 @@ keep-alives. `EventSource` cannot send a POST or a token: use `fetch`.
 | `tool_result` | `id`, `tool`, `ok`, `summary`, `error_code` |
 | `cart` | The cart after a change: `restaurant`, `items`, `subtotal`, `taxes`, `delivery_fee`, `total`, `budget`, `eta_minutes`, `issues` |
 | `clarification` | `question`, `options` (the question also arrives as `text`) |
+| `budget_request` | The order would cost more than the budget (D-071): `total`, `limit`, `allow_text` (contains `{amount}`), `keep_text`. To allow it, the page first calls `PUT /api/cart/budget-authorization` with the user's login, then sends `allow_text` as a message. The text alone allows nothing. Also saved with the message (`tool_payload`) |
 | `confirmation_request` | `step`, `preview_ref`, `total`, `requires_second_approval`, `expires_at`, `restaurant`, `items`, amounts, ETA, `address` |
 | `confirmation_reset` | `reason`: `cart_changed`, `limits_changed`, `changed`, `expired`, `declined`, or an order error code. Remove the button |
 | `order` | The placed order: `reference`, `status`, `total`, `items`, `timeline`... |
-| `error` | `code`, `message`, `retryable` |
-| `done` | `state` and `usage` (`model_calls`, `tool_calls`, tokens, `latency_ms`). Always last; everything is saved |
+| `error` | `code`, `message`, `retryable`; with `llm_rate_limited` also `retry_after_seconds` |
+| `done` | `state` and `usage`: `model_calls`, `tool_calls`, `input_tokens`, `output_tokens`, `latency_ms`, `waited_ms` (the part spent waiting for the AI provider's limit) and `models` (per model: `model`, `calls`, `input_tokens`, `cached_input_tokens`, `output_tokens`). Always last; everything is saved |
 
 `error` codes of the agent itself: `llm_rate_limited`, `llm_timeout`,
 `llm_unavailable`, `tools_unavailable`, `agent_gave_up`,
 `preview_not_current`, `result_unknown`, `internal_error`. Tool errors keep
 their MCP codes; the agent adds `tool_not_allowed`, `dish_not_shown`,
 `restaurant_not_shown`, `request_limit_broken`, `limit_not_loosened`,
-`cancel_not_requested`, `tool_unavailable`. With `llm_rate_limited`, the
+`limit_not_stated`, `cancel_not_requested`, `tool_unavailable`. With `llm_rate_limited`, the
 message says after how many minutes to try again.
 
 The easiest way to try it is `python scripts\agent_chat.py`. By hand:

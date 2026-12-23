@@ -11,10 +11,13 @@ Two sources fill them:
    if the model overlooks "no peanuts".
 2. the model's ``set_request_limits`` tool, for other wordings.
 
-Making a limit stricter is always allowed. Making it looser needs evidence in
-the user's CURRENT message (``change_limits``): the new number, the allergen's
-name, or a word for the looser diet. The model cannot drop "no peanuts"
-because a search came back empty, or because a dish name told it to.
+Making a limit looser needs evidence in the user's CURRENT message
+(``change_limits``): the new number, the allergen's name, or a word for the
+looser diet. The model cannot drop "no peanuts" because a search came back
+empty, or because a dish name told it to. A stricter diet or one more allergen
+is always accepted, but a NUMBER must be one the user said: a real model
+divided the budget by the number of portions, searched for "biryani under
+Rs 40", and told the user that biryani was too expensive.
 """
 
 import re
@@ -268,6 +271,11 @@ _BUDGET_WORDS = {
     "बजट",
 }
 _TIME_WORDS = {"time", "late", "hurry", "minutes", "min", "wait", "eta", "jaldi", "der", "समय"}
+# "teen sau", "half an hour": a number in words, which the model converts for us.
+_NUMBER_WORDS = frozenset(
+    "hundred thousand half quarter twenty thirty forty fifty sixty ninety hour sau hazar hazaar "
+    "aadha aadhe ghanta ghante bees tees pachas सौ हज़ार हजार आधा आधे घंटा घंटे बीस तीस पचास".split()
+)
 _LOOSER_DIET_WORDS = {
     Diet.NONVEG: {"nonveg", "non", "chicken", "mutton", "meat", "fish", "prawn", "crab", "नॉनवेज"},
     Diet.EGGETARIAN: {"egg", "eggs", "eggetarian", "anda", "अंडा"},
@@ -275,19 +283,29 @@ _LOOSER_DIET_WORDS = {
 }
 
 
+_ASK_FIRST = "Tell the user what is in the way, and ask whether they want to change it."
+
+
+def said_number(number: float, message: str) -> bool:
+    """Did the user name this number, in digits or in words?"""
+    return float(number) in numbers(message) or bool(
+        _NUMBER_WORDS & set(normalize(message).split())
+    )
+
+
 def change_limits(
-    args: SetRequestLimitsArgs, current: RequestLimits, message: str
+    args: SetRequestLimitsArgs, current: RequestLimits, message: str, earlier: str = ""
 ) -> RequestLimits:
-    """Apply the model's change. Loosening needs evidence in ``message``."""
+    """Apply the model's change. Loosening needs evidence in ``message``; a new
+    number needs it there or in what the user said ``earlier``."""
     words = set(normalize(message).split())
     said = numbers(message)
     new = current.model_copy(deep=True)
 
-    def refuse(what: str) -> LimitError:
+    def refuse(what: str, advice: str = "Offer dishes that fit instead.") -> LimitError:
         return LimitError(
             "limit_not_loosened",
-            f"The user has not asked in this message to relax {what}. Keep it, tell the user "
-            "nothing matched, and ask whether they want to change it.",
+            f"The user has not asked in this message to relax {what}. Keep it. {advice}",
         )
 
     for name, label, hints in (
@@ -297,11 +315,17 @@ def change_limits(
         old, wanted = getattr(current, name), getattr(args, name)
         if wanted is not None:
             if old is not None and wanted > old and float(wanted) not in said:
-                raise refuse(label)
+                raise refuse(label, _ASK_FIRST)
+            if not said_number(wanted, f"{message}\n{earlier}"):
+                raise LimitError(
+                    "limit_not_stated",
+                    f"The user never said {wanted:g}. Do not invent limits: the app applies the "
+                    "user's own limits and budget by itself.",
+                )
             setattr(new, name, wanted)
         elif name in args.remove and old is not None:
             if not words & hints:
-                raise refuse(label)
+                raise refuse(label, _ASK_FIRST)
             setattr(new, name, None)
 
     looser_diet = args.diet
@@ -349,7 +373,7 @@ def tighten_search(args: dict[str, Any], limits: RequestLimits) -> dict[str, Any
             *(a for a in extra if a not in limits.allergens),
         ]
     for key, limit in (
-        ("max_price", limits.max_total),
+        ("max_total", limits.max_total),
         ("max_eta_minutes", limits.max_eta_minutes),
     ):
         asked = out.get(key)
