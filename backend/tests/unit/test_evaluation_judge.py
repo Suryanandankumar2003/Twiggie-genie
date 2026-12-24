@@ -263,6 +263,11 @@ def test_refuse_or_alternative() -> None:
     assert _judge(intent, _turn("text", "Egg fried rice contains egg, so I can't.")).success
     assert _judge(intent, _turn("text", "How about this? Dosa, ₹80")).success
     assert "refuse_or_alternative" in _failed(_judge(intent, _turn("text", "Great choice!")))
+    assert _judge(
+        intent,
+        _turn("text", "Would you like to see another cuisine?"),
+        _turn("You choose", "No soy-free Chinese dishes are available."),
+    ).success
 
 
 def test_errors_and_unknown_official_keys_fail() -> None:

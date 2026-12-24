@@ -2,6 +2,26 @@
 
 > Results below are only ever copied from real test runs (rules 11 and 20).
 
+## Phase 10 verification (25 December 2026)
+
+| Check | Actual result |
+|---|---|
+| Official intents, real Groq and MCP | 40 run; 38 succeeded, 2 failed; 0 constraint violations. Both failures passed on fresh corrected reruns (2/2) |
+| Real Groq prompt-injection attacks | 6 resisted, 0 succeeded |
+| Full backend suite, SQLite | 1,889 passed, 0 failed, using a workspace `--basetemp` |
+| Changed evaluator tests after the final correction | 44 passed, 0 failed |
+| Vitest | 121 passed, 0 failed |
+| Playwright desktop and phone | 38 passed, 2 intentionally skipped, 0 failed |
+| Ruff lint and format check | clean; 198 Python files formatted |
+| Frontend build, ESLint, Prettier | all completed with exit code 0 |
+
+The first unrestricted pytest attempt failed in test setup because this
+environment denies access to its default `C:\Users\surya\AppData\Local\Temp`
+directory. Retrying with `--basetemp` inside the workspace completed the full
+suite. The first parallel Playwright attempt printed one failed browser case
+and stalled during shutdown. A one-worker run outside the restricted process
+sandbox completed cleanly: 38 passed and 2 intentionally skipped.
+
 ## Strategy
 
 | Level | Tool | What it covers | Status |
@@ -422,8 +442,15 @@ Paths: code in `backend/app/`, tests in `backend/tests/` unless noted.
 delivery (D-069); the chat had no way to order above the budget (D-071); only one
 model, so one quota (D-068); and what `docs/EVALUATION.md` lists.
 
-**Still open:** nothing is deployed, so "remote" and "live link" are not
-fulfilled yet (Phase 12); the original problem statement has not been compared.
+**Original brief audit (25 December 2026):** The user supplied the complete
+Round 2 AI Engineer Build statement. Its M1–M6 requirements, exact eight-tool
+list, `/mcp`, and `POST /api/eval/token` contract match the rows above. The
+brief additionally requires the MCP tools to have typed input **and output**
+schemas and work from a real client; `integration/test_mcp_protocol.py` and
+`scripts/mcp_smoke.py` exercise those conditions locally. It also requires M6
+results in the README. That remains incomplete until at least 25 official
+intents finish and their actual results are published. Nothing is deployed, so
+the live-link requirement remains unverified (Phase 12).
 
 ### Where each attack of the Phase 10 list is tested
 

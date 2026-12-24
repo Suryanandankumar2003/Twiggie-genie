@@ -150,16 +150,20 @@ browser's code, the logs or the model.
 
 ## How well it works
 
-**The complete run over all 40 official sentences is not finished yet.** Groq's free
-plan allows about ten answers an hour, so it takes a night. Measured so far, on
-23 December 2026, with the real model:
+On 25 December 2026, the real Groq agent completed all 40 official intents using
+fresh users and the real `/mcp` tools. The baseline result is preserved; both
+failed intents were rerun after corrections:
 
 | Run | Sentences | Successful | Rules broken |
 |---|---|---|---|
-| The first one, before any correction | 1 to 13 | 5 of 13 | 0 |
-| After the first corrections | 1 to 11 | 9 of 11 (read by hand: 8) | 0 |
+| First Phase 10 full run | all 40 | 38 of 40 (95.0%) | 0 |
+| Corrected rerun | 17 and 31 | 2 of 2 | 0 |
 
-More was corrected after that, and has been tried with single sentences only.
+The full run averaged 3.3 MCP tool calls per intent. Answered-message latency
+was 2.0 s on average (p95 4.65 s) excluding provider waits, or 5.9 s
+(p95 16.4 s) including them. Groq reported 318,099 prompt tokens and 13,142
+completion tokens. Estimated on-demand cost was $0.1184 using Groq's official
+model prices checked on 25 December; the free plan incurred no measured bill.
 
 Method, all metrics, every failure and its correction:
 [`docs/EVALUATION.md`](docs/EVALUATION.md). Every conversation word for word:

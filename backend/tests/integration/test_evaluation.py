@@ -102,7 +102,7 @@ def test_a_complete_order_is_verified_in_the_database(bench: Bench, tmp_path: Pa
         call("preview_order"),
     )
     assert [t.said for t in story.turns][1:] == [
-        "Order the first one please, as many as I asked for.",
+        "Order the first one please. Use the quantity I asked for, or one if I did not specify.",
         "yes",
     ]
     assert verdict.success, verdict

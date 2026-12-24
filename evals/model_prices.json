@@ -1,6 +1,6 @@
 {
   "unit": "USD per 1,000,000 tokens, on demand",
-  "checked_on": "2026-12-23",
+  "checked_on": "2026-12-25",
   "models": {
     "qwen/qwen3.8-27b": {
       "input": 0.8,

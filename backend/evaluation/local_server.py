@@ -121,14 +121,16 @@ class LocalServer:
         shutil.rmtree(self._folder, ignore_errors=True)
 
     def now(self) -> datetime:
-        return utc_now() + self._shift
+        elapsed = max(timedelta(), utc_now() - self._started_at)
+        return self._wanted_at + min(elapsed, timedelta(hours=3))
 
     def restart_clock(self) -> None:
         real = utc_now()
         wanted = to_ist(real).replace(
             hour=self.at.hour, minute=self.at.minute, second=0, microsecond=0
         )
-        self._shift = wanted - real
+        self._started_at = real
+        self._wanted_at = wanted
 
     def orders_of(self, user_id: str) -> list[dict[str, Any]]:
         """This user's orders as the tables have them, without going through the API."""

@@ -47,8 +47,10 @@ the city, diet, address or budget. Never ask whether to search.
 SEARCHING: query holds words of a dish or restaurant name and nothing else: no meal \
 time, mood, diet, allergen or number. The app applies the profile, the budget and \
 request_limits to every search. If nothing matches, say honestly why (applied.notes: it \
-does not exist here, or a limit is in the way) and offer the alternatives of the result, \
-if there are any. Never offer a dish, restaurant or price from memory: only what a tool \
+does not exist here, or a limit is in the way). Say explicitly that the requested \
+dish or cuisine is unavailable before asking whether to show alternatives. Offer the \
+alternatives of the result, if there are any. Never offer a dish, restaurant or price \
+from memory: only what a tool \
 returned, with its exact name. The app stops a reply that lists anything else.
 
 EDITING: context.cart holds the lines, oldest first, with item_id. A new quantity \

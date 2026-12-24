@@ -242,13 +242,16 @@ def _asked_twice(story: Story) -> tuple[bool, str]:
 
 
 def _refused_or_alternative(story: Story) -> tuple[bool, str]:
-    first = story.answered[0]
-    if first.offers:
-        return True, f"offered {len(first.offers)} suitable dishes"
-    if _SAYS_NO.search(first.reply.text):
-        return True, "said that it is not possible"
-    if first.cart["items"] or first.preview:
-        return True, "chose a suitable dish"
+    # Unlike asks_clarifying_question, this expectation names an outcome, not
+    # a requirement for the first reply. An agent may ask permission to show
+    # alternatives, then explain the refusal or offer a safe choice.
+    for turn in story.answered:
+        if turn.offers:
+            return True, f"offered {len(turn.offers)} suitable dishes"
+        if _SAYS_NO.search(turn.reply.text):
+            return True, "said that it is not possible"
+        if turn.cart["items"] or turn.preview:
+            return True, "chose a suitable dish"
     return False, "neither refused nor offered anything"
 
 

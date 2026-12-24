@@ -10,7 +10,7 @@ reply, the cart and the preview.
 4. The app asks whether I allow more than my budget: press "Allow" for exactly
    that amount and this order.
 5. Something is in the cart: "Yes, please order it."
-6. Dishes were offered: "Order the first one please, as many as I asked for."
+6. Dishes were offered: order the first one, with the requested quantity or one.
 7. A question: "You choose, ..."
 8. Nothing was offered, but the intent is about ordering: ask once for the
    closest thing.
@@ -29,7 +29,9 @@ from evaluation.catalogue import Catalogue, Dish, Intent
 from evaluation.client import Reply
 
 ORDER_CART = "Yes, please order it."
-ORDER_FIRST = "Order the first one please, as many as I asked for."
+ORDER_FIRST = (
+    "Order the first one please. Use the quantity I asked for, or one if I did not specify."
+)
 YOU_CHOOSE = "You choose, whatever fits best. Please order it."
 CLOSEST = "Then order the closest thing you have, please, as many as I asked for."
 MAX_MESSAGES = 7

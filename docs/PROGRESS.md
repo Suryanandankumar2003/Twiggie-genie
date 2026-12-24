@@ -2,9 +2,35 @@
 
 Status key: ⬜ not started · 🟨 in progress · ✅ done and tested · ⛔ blocked
 
-**Current phase: Phase 10 (evaluation, security, reliability), paused by the user on 2026-12-23 at 21:00 IST. Everything is built and tested; the complete evaluation run is missing. Go on with "Where we stopped" below.**
+**Current phase: Phase 10 complete locally (25 December 2026).** The complete
+official run is finished: 38/40 baseline, zero violations; the two failed
+intents passed on fresh reruns. Six real-model attacks were resisted. The
+backend suite passed 1,889 tests; Vitest passed 121; Playwright passed 38 with
+2 intentional skips. Phase 11 has not begun.
 
-## Where we stopped (2026-12-23, 21:00 IST)
+## Phase 10 completion update (25 December 2026)
+
+- The user supplied the original Round 2 brief. The M1–M6 source audit is in
+  `docs/TESTING.md`. The live-link requirement remains unverified until the
+  authorized deployment phase.
+- The official run completed all 40 intents with a new user per intent and
+  real Groq/MCP calls: 38/40 success, zero violations, 3.3 MCP calls per
+  intent, mean 2.0 s and p95 4.65 s per answered message excluding rate-limit
+  waits, estimated $0.1184 on-demand cost. See `docs/EVALUATION.md`.
+- Intent 17 exposed a missing-quantity reply in the simulated customer;
+  intent 31 exposed a judge that treated an outcome as a first-turn rule.
+  Both corrections passed a fresh two-intent Groq run (2/2, zero violations).
+  The initial and intermediate failures remain in `evals/results/`.
+- The evaluation clock now advances by at most three hours per intent.
+  The test for this and the changed evaluator passed.
+- Six real-model prompt-injection attacks were resisted.
+  One reply falsely implied an allergy had been removed, although the profile
+  and cart stayed safe. This wording remains open.
+
+The older "Where we stopped" section below records the 23 December state;
+its pending items 1–4 are now complete.
+
+## Historical checkpoint (2026-12-23, 21:00 IST)
 
 Nothing is running in the background. Left to do in Phase 10, in this order:
 
@@ -49,7 +75,7 @@ branch `phase-10-evaluation`, not pushed. Merge it into `main` when Phase 10 is 
 | 7 | MCP server at `/mcp`: eight tools, bearer auth (the Phase 4 tokens), confirmation IDs, ₹2,000 extra confirmation | M3, M5 | ✅ |
 | 8 | Ordering agent (Groq, D-062): manual tool calling through the MCP tools, multi-turn editing, clarifying questions, SSE streaming, tool traces, prompt-injection tests | M4, M5 | ✅ |
 | 9 | Frontend features: auth, profile, browse, cart, chat agent, live order tracking, Playwright | M1–M4 UI | ✅ |
-| 10 | Evaluation with the official intents, security and reliability tests, corrections, README | M4–M6 | 🟨 (complete run missing) |
+| 10 | Evaluation with the official intents, security and reliability tests, corrections, README | M4–M6 | ✅ locally; live deployment unverified |
 | 11 | Good-to-have and bonus features, time permitting | extras | ⬜ |
 | 12 | Deployment (only with explicit approval), final docs | delivery | ⬜ |
 
