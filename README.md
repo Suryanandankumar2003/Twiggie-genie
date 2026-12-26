@@ -18,7 +18,7 @@ simulated: no payment is taken and no real food is bought.
 > requests, Neon may suspend compute at its monthly quota, and neither free tier
 > provides an uptime guarantee. See [deployment research](docs/DEPLOYMENT.md).
 
-![Home page: "Order food by just asking", with a thali of eight cuisines](docs/images/home.png)
+[![Twiggy Genie home page with a text and voice prompt and a thali linking to eight cuisines](docs/images/home.png)](docs/images/home.png)
 
 **Contents:** [What it can do](#what-it-can-do) ·
 [See it](#see-it) ·
@@ -73,44 +73,52 @@ MCP SDK, Groq, React 19, TypeScript, Vite and Material UI.
 
 ## See it
 
-All pictures show the running application with the official dataset. The answers
-in the chat are real answers of the language model.
+These screenshots show the app running locally with the official catalogue.
+Select a screenshot to see it at full size.
 
 ### Talk to order
 
-Say what you want. Limits such as "under 300" and "in 40 minutes" stay valid for
-the whole conversation and are shown below the answer.
+Ask for a vegetarian dinner without dairy under ₹350. Genie suggests five
+options in Bengaluru. The expanded **Used 1 tool** panel shows which filters
+Genie sent to the restaurant search.
 
-![Chat: the genie offers five spicy dishes with price, total, spice level and delivery time](docs/images/chat-offers.png)
+[![Genie lists five dairy-free vegetarian dishes with prices, spice levels and delivery times. The search details show the ₹350 limit.](docs/images/chat-offers.png)](docs/images/chat-offers.png)
 
-"The first one please, two portions. Order it." With GST and delivery that is more
-than the 300 from before, so the genie does not order. It says so and asks.
+Choosing the first option adds a large masala dosa to the cart. The preview
+shows **₹310.60** including GST and delivery. Genie waits for confirmation
+before placing the order.
 
-![Chat: two portions cost ₹328.80 in total, above the limit of ₹300, so the genie asks what to change](docs/images/chat-limit.png)
+[![Genie shows the cart and order preview for Sweet Corner 85 with Place order and Not now buttons](docs/images/chat-limit.png)](docs/images/chat-limit.png)
 
-When everything fits, an order card shows exactly what will be ordered. Nothing
-happens until you confirm it. More than your budget allows? The genie cannot
-decide that. You can, with a button, and only for this one order.
+The chat screenshots replay the first two turns of
+[intent 7 from the recorded Groq evaluation](evals/results/2026-12-26-groq-full/results.json)
+through the current app and its local MCP tools.
 
-### Or browse yourself
+### Browse and order
 
-| Restaurants, with your diet, allergies and budget already applied | A menu: what suits you, and why the rest does not |
+| Find a restaurant | Choose dishes |
 |---|---|
-| ![Restaurant list with search, cuisines and filters](docs/images/restaurants.png) | ![Menu of a restaurant with prices and spice levels](docs/images/menu.png) |
+| [![Bengaluru restaurants filtered by diet, allergies and an ₹800 budget](docs/images/restaurants.png)](docs/images/restaurants.png) | [![Sweet Corner 85 menu with dish photos, spice levels, delivery estimates and a two-item cart](docs/images/menu.png)](docs/images/menu.png) |
 
-| Cart: exact prices, change or replace dishes | Review before ordering |
+| Edit the cart | Review the total |
 |---|---|
-| ![Cart with two dishes, GST, delivery fee and the remaining budget](docs/images/cart.png) | ![Checkout page with the order preview](docs/images/checkout.png) |
+| [![Masala dosa and medu vada in the cart with quantity and replacement controls and ₹131.35 left in the budget](docs/images/cart.png)](docs/images/cart.png) | [![Checkout shows ₹668.65 including GST and delivery, with a five-minute confirmation window](docs/images/checkout.png)](docs/images/checkout.png) |
 
-| Follow the order | Your food profile |
+| Track the order | Meal suggestions |
 |---|---|
-| ![Order tracking with the five steps of a delivery](docs/images/tracking.png) | ![Profile with diet, allergies and budget](docs/images/profile.png) |
+| [![Five-step delivery timeline with the order being prepared and an itemised receipt](docs/images/tracking.png)](docs/images/tracking.png) | [![The home page suggests the two dishes from the delivered order alongside lunch picks](docs/images/recommendations.png)](docs/images/recommendations.png) |
 
-### On the phone, and in the dark
+### Set your preferences
 
-| Home | Tracking | Dark mode |
+| Food profile | Delivery address |
+|---|---|
+| [![Vegetarian profile with peanut and tree nut allergies and an ₹800 budget per order](docs/images/profile.png)](docs/images/profile.png) | [![Delivery form with options to use the device location, pick a map pin or enter a street address](docs/images/address.png)](docs/images/address.png) |
+
+### On mobile
+
+| Ask Genie | Dark mode | Tracking |
 |---|---|---|
-| ![Home page on a phone](docs/images/phone-home.png) | ![Order tracking on a phone](docs/images/phone-order.png) | ![Restaurant list on a phone, dark mode](docs/images/phone-dark.png) |
+| [![Mobile home page with Dosa under ₹350 in the message box](docs/images/phone-home.png)](docs/images/phone-home.png) | [![Restaurant cards, cuisine filters and sorting controls in dark mode](docs/images/phone-dark.png)](docs/images/phone-dark.png) | [![The same Sweet Corner 85 order is out for delivery with about five minutes left](docs/images/phone-order.png)](docs/images/phone-order.png) |
 
 ## How it works
 
@@ -291,6 +299,10 @@ docker compose up -d db
 Set `DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy` in `.env`,
 then run `alembic upgrade head` and `python scripts\seed_database.py` again.
 
+For an existing Neon project, see [Neon setup](docs/DEPLOYMENT.md#neon-setup).
+The backend reads the root `.env.local` after `.env`. Check which database is
+selected before running migrations or seeding.
+
 Everything in containers (web page at <http://localhost:8080>):
 
 ```powershell
@@ -433,7 +445,7 @@ Most recent local results come from Phase 12 on 26 December 2026:
 | What | Actual result |
 |---|---|
 | Backend, SQLite | 1,908 passed, 0 failed |
-| Backend, PostgreSQL | Not verified in Phase 12; no authorized test connection was available |
+| Backend, Neon PostgreSQL | TLS connection, Alembic upgrade and schema check passed. Two seed runs verified 120 restaurants and 3,000 dishes. Local `/health` and `/ready` both returned 200. The full PostgreSQL test suite was not run on this database. |
 | Frontend Vitest | 132 passed, 0 failed (17 files) |
 | Lint, formatting, type-check and production frontend build | Passed; build used an example API URL, not a deployed endpoint |
 | Official MCP SDK smoke against local Streamable HTTP server | Passed auth, token, initialization, tool discovery, all 8 required tools and simulated order lifecycle |
@@ -441,7 +453,7 @@ Most recent local results come from Phase 12 on 26 December 2026:
 | Playwright full run | No clean suite exit: the runner stalled. Two desktop Genie cases passed on focused rerun (2/2); the whole suite is not claimed as passing. |
 | Phase 10 official model evaluation | 38/40 on the main run, zero recorded constraint violations; the two failed intents passed in a separate fresh rerun. This is not a 40/40 single-run result. |
 
-Public deployment, hosted PostgreSQL, live Groq calls, public MCP and the
+Public deployment, live Groq calls, public MCP and the
 incognito browser flow remain unverified. See [`docs/PROGRESS.md`](docs/PROGRESS.md)
 and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the exact gates.
 
@@ -515,7 +527,8 @@ docs/             see below
   20 km/h. No traffic, no weather.
 - **Run one server process.** Open confirmations of the chat and the rate limits
   are kept in memory.
-- The dataset has no pictures, so the dishes are drawings.
+- The official catalogue has no photos. The app uses representative food
+  photos and AI-generated illustrations. See the [image credits](frontend/public/images/dishes/credits.md).
 
 ## AI usage log
 

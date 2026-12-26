@@ -1,8 +1,8 @@
 # Phase 12 deployment plan and verification
 
-Status as of 26 December 2026: the local release preparation is in progress.
-There is no verified public application URL yet. No account, hosting service,
-database or paid resource has been created from this workspace.
+On 26 December 2026 the local FastAPI backend connected to an existing Neon
+PostgreSQL project. Both health endpoints passed. There is no verified public
+application URL yet. This setup created no hosting service or database.
 
 ## Provider review
 
@@ -65,6 +65,36 @@ Production startup fails if the database is not PostgreSQL, the JWT secret is
 weak/default, Groq configuration is missing, the public URLs are not HTTPS, the
 frontend origin is absent from CORS, or proxy trust is not configured.
 
+## Neon setup
+
+FastAPI and Alembic share the same SQLAlchemy settings. The backend accepts
+a PostgreSQL URL and selects psycopg 3. Use TLS and keep `DATABASE_URL` in
+the root `.env.local` or the backend host's secret store. The root
+`.env.local` takes precedence over `.env`, and process variables override
+both. Keep database credentials out of the frontend.
+
+The root `neon.ts` configures the Neon CLI. It directs environment pulls to
+`.env.local` and keeps the seven-day expiry for new non-default branches.
+The app continues to use its existing FastAPI authentication and `/mcp`
+server. The Neon MCP server installed for Codex is a separate development tool.
+
+For a new checkout, follow [Neon's setup guide](https://neon.com/get-started/prompt.md)
+to install and sign in to the CLI. If the backend already has a working
+`DATABASE_URL`, these PowerShell commands link a verified branch without
+overwriting environment variables. Run them from the repository root.
+
+```powershell
+npm ci
+$orgId = Read-Host "Neon organization ID"
+$projectId = Read-Host "Neon project ID"
+$branchId = Read-Host "Neon branch ID"
+neon link --org-id $orgId --project-id $projectId --branch $branchId --no-env-pull
+```
+
+The local `.neon` file records the organization, project and branch. Git
+ignores it and the environment files. Keep test databases isolated from the
+linked branch, especially for tests that drop tables or run downgrades.
+
 ## Safe database release procedure
 
 1. Verify the provider project, region, database name and connection target.
@@ -92,9 +122,10 @@ release must make the verified source available to the one-off seeding command.
 | Gate | Evidence required | Status |
 |---|---|---|
 | Local SQLite, backend/frontend suites | Actual command output and exit codes | Passed: 1,908 backend; 132 frontend; local official-client MCP smoke |
-| PostgreSQL migrations, catalogue seed twice, constraints/indexes/triggers | Isolated non-production database; no production connection supplied | Blocked: local server needs an authorized test DB password; Docker engine unavailable |
+| Neon PostgreSQL | Verify project and branch, Alembic state, catalogue and schema | Passed on the existing default branch. Upgrade was already at head. Both seeds changed zero rows. All six expected triggers were active, all 54 indexes valid and all 314 constraints validated. |
+| PostgreSQL migration and concurrency tests | Isolated disposable test database | Full PostgreSQL suite remains open. No destructive tests ran on the linked branch. |
 | Docker images and Compose health/startup | Both image builds and a Compose up/health check | Blocked: Docker Desktop engine is not running/accessible |
-| Groq configured model and tool calls | Real provider response using the owner's credential | Local `.env` contains a configured backend key and model; outbound Groq network access is blocked here, so availability/tool calling are unverified |
+| Groq configured model and tool calls | Real provider response using the owner's credential | Backend key and model preserved. The Neon checks did not call Groq. |
 | Public repo and creation date | GitHub API/repository page, checked against the official rules | Not verified: GitHub network/API access is blocked in this session |
 | Public deployment and browser walkthrough | HTTPS URL, incognito UI test, API/eval-token checks and MCP client smoke | Not deployed; needs host/account access and hosting choice |
 

@@ -22,7 +22,8 @@ check` reports no operations. Official seed dry-run and two actual idempotent
   preserving existing IDs. Read-only schema inspection found 20 tables, 49
   indexes, 6 triggers and no foreign-key violations. PostgreSQL 16 is running,
   but a password-protected local connection was unavailable; no database was
-  changed. PostgreSQL Phase 12 migration/seed proof is therefore still open.
+  changed on that server. The later Neon check below verified the hosted
+  PostgreSQL schema and catalogue.
 - **12.3 Containers:** `docker compose config --quiet` passed. Docker Desktop's
   engine was unavailable, so image builds and container health/startup checks
   could not run. The frontend image now uses the unprivileged nginx image and
@@ -56,7 +57,7 @@ check` reports no operations. Official seed dry-run and two actual idempotent
 | Alembic head/check and official dataset seed                          | Passed on local SQLite; seed twice was idempotent and retained existing IDs.                                                                                                         |
 | Local Streamable HTTP MCP smoke via official client                   | Passed: auth rejection, evaluation token, initialization, discovery and all 8 mandatory tools, including preview, confirmation, tracking and cancellation. Disposable local DB only. |
 | Docker Compose syntax                                                 | Passed. Docker image builds/runtime                                                                                                                                                  | Not run: Docker engine unavailable. |
-| PostgreSQL 16 migrations, seed, constraints/triggers and concurrency  | Not verified in this phase; local server rejected a no-password connection. No production data touched.                                                                              |
+| Local PostgreSQL 16 | The local server rejected a no-password connection. The separate Neon results are recorded below. |
 | Live Groq model/tool calls and public HTTPS deployment                | Not verified: provider network access blocked and no hosting choice/account approval/public URL.                                                                                     |
 | Incognito user journey and public remote MCP                          | Not run; depends on deployment.                                                                                                                                                      |
 
@@ -158,6 +159,50 @@ without a token returned 401. There was no deployment.
 Suggested commit — `Resolve map and GPS pins into editable delivery addresses`.
 
 </details>
+
+### Existing Neon project linked (26 December 2026)
+
+- Installed Neon CLI 9.25.0 and the Codex `neon-postgres` plugin 3.1.7
+  with seven skills and the hosted Neon MCP configuration. The first
+  sign-in attempts timed out. After browser approval, `neon link` verified
+  the supplied organization, project and branch. FastAPI's PostgreSQL
+  session matched the CLI project and default branch. It has no expiry.
+- The root `neon.ts`, `package.json` and `package-lock.json` pin the local
+  Neon tooling to `@neon/config` 1.20.0 and `@neon/env` 2.2.1. Added
+  `.neon` to `.gitignore`. The verified psycopg URL was already present in
+  `.env.local` by the time the CLI linked. Using `--no-env-pull` preserved
+  the file byte for byte, including the Groq settings. No application
+  authentication or MCP code changed.
+- TLS and psycopg 3.3.10 connected successfully. `alembic upgrade head`
+  exited 0 at the existing revision `d7f2e84aab11`. `alembic check` found
+  no pending operations. PostgreSQL reported 20 public tables, 54 valid
+  indexes, 314 validated constraints and six active order-protection triggers.
+- Official file validation, a seed dry run and two committed seed runs
+  passed. Each run found 120 restaurants and 3,000 dishes unchanged.
+  SQL confirmed both counts and zero dishes without a restaurant.
+- A temporary local Uvicorn server returned HTTP 200 for `/health`,
+  `/ready`, `/api/cities` and restaurant search. The API returned six cities.
+  Unauthenticated `GET /api/auth/me` and `POST /mcp` returned HTTP 401.
+  The server was stopped. Configuration tests passed **45/45**.
+  There was no public deployment, full PostgreSQL test run or live Groq call.
+
+### README screenshot refresh (26 December 2026)
+
+- Replaced the 12 existing screenshots in `docs/images/` and added
+  `address.png` and `recommendations.png`. Updated the captions, alt text,
+  full-size links and food image credits in [README.md](../README.md#see-it).
+- Captured the production frontend build in Playwright Chromium against a
+  temporary SQLite database seeded with the official catalogue. The chat
+  replayed [Groq evaluation intent 7](../evals/results/2026-12-26-groq-full/results.json)
+  through local MCP tools. Its ₹310.60 preview matched the saved result and
+  left the order unplaced. No live model call was made.
+- A separate simulated ₹668.65 order progressed from preparation on desktop
+  to delivery on mobile. Both dishes appeared in the home page suggestions
+  after delivery. The address screenshot shows the available controls only.
+- The frontend build passed. All 14 saved PNGs matched the browser captures
+  pixel for pixel. Local gallery previews at 390 and 960 pixels loaded all
+  14 images with matching links and no horizontal overflow. No application
+  code or dependencies changed.
 
 ## Phase 11 completion update (25 December 2026)
 
