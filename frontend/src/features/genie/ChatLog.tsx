@@ -14,6 +14,7 @@ import ApprovalCard from './ApprovalCard'
 import BudgetCard from './BudgetCard'
 import type { Chat } from './chat'
 import { limitWords } from './suggestions'
+import LiveOrder from './LiveOrder'
 import TurnView from './TurnView'
 
 interface ChatLogProps {
@@ -28,6 +29,10 @@ export default function ChatLog({ chat, onSend, onRetry, onAnswer }: ChatLogProp
   const { turns, confirmation, budget, options } = chat
   const idle = chat.phase === 'idle'
   const limits = limitWords(chat.limits)
+  const reference = turns
+    .flatMap((turn) => turn.parts)
+    .filter((part) => part.kind === 'order')
+    .at(-1)?.reference
   return (
     <Stack spacing={3}>
       <Stack spacing={3} role="log" aria-label="Chat" aria-busy={!idle}>
@@ -43,6 +48,7 @@ export default function ChatLog({ chat, onSend, onRetry, onAnswer }: ChatLogProp
           )
         })}
       </Stack>
+      {reference ? <LiveOrder key={reference} reference={reference} /> : null}
       {idle ? null : <Working reconnecting={chat.phase === 'reconnecting'} />}
       {confirmation ? (
         <ApprovalCard

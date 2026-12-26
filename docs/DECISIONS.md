@@ -51,11 +51,20 @@ be used only once. `place_order` rejects IDs that are missing, expired,
 reused, issued to another user, or whose cart has changed since the preview.
 
 ## D-006 — Hosting provider
-**Status:** Open (Phase 11)
+**Status:** Open (Phase 12; provider research recorded in `docs/DEPLOYMENT.md`)
 
-Needs a host that keeps the backend, the PostgreSQL database and the frontend
-available until 31 Jan 2027. No paid resources will be created without your
-explicit approval. Options will be compared when Phase 11 starts.
+The recommended $0 candidate is Render Static Site + Render Free web service +
+Neon Free Postgres. It can be reached on demand, but the API sleeps after 15
+minutes, Neon suspends compute when its 100 monthly CU-hour or 5 GB transfer
+quota is exhausted, and neither gives an uptime guarantee. Render Free Postgres
+expires after 30 days and therefore cannot cover the required 31 January end
+date if created on 26 December.
+
+For stronger continuity, the recommended paid option is Render Static Site,
+Starter web service and paid Render Postgres, currently about $13/month plus
+database storage before tax and variable usage. Do not create either option
+until the user selects it and explicitly approves any paid resources. Research
+is current to 26 December 2026; recheck prices and limits before provisioning.
 
 ## D-007 — Gemini model selection
 **Status:** Superseded by D-062 (Groq)

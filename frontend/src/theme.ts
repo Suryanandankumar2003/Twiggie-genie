@@ -37,7 +37,7 @@ export const theme = createTheme({
         warning: { main: '#8f5400' },
         info: { main: '#2a5f8f' },
         success: { main: '#256e35' },
-        background: { default: '#eff3ee', paper: '#ffffff' },
+        background: { default: '#f3f6f1', paper: '#ffffff' },
         text: { primary: '#14211a', secondary: '#4c5b52' },
         divider: 'rgba(20, 33, 26, 0.14)',
         mark: { veg: '#0b7a33', egg: '#9a6500', nonveg: '#a5301c' },
@@ -53,12 +53,14 @@ export const theme = createTheme({
         warning: { main: '#f2b661' },
         info: { main: '#93c3ee' },
         success: { main: '#8bd79a' },
-        background: { default: '#0d1411', paper: '#161f1a' },
+        background: { default: '#0c1310', paper: '#151e19' },
         text: { primary: '#e6ede8', secondary: '#a3b3a9' },
         divider: 'rgba(230, 237, 232, 0.16)',
         mark: { veg: '#55c97d', egg: '#e8b33a', nonveg: '#f08a75' },
         sunken: '#1e2923',
-        genie: { background: '#251f10', border: '#57471c' },
+        // A lifted forest surface keeps assistant replies distinct from the
+        // near-black page and avoids the muddy olive look in dark mode.
+        genie: { background: '#1d2b24', border: '#4e6857' },
       },
     },
   },
@@ -89,7 +91,12 @@ export const theme = createTheme({
     },
     MuiCssBaseline: {
       styleOverrides: {
-        body: { overflowWrap: 'break-word' },
+        body: {
+          overflowWrap: 'break-word',
+          backgroundImage:
+            'radial-gradient(70rem 45rem at 0% 0%, rgba(var(--mui-palette-primary-mainChannel) / 0.09), transparent 70%), radial-gradient(48rem 40rem at 100% 8%, rgba(var(--mui-palette-secondary-mainChannel) / 0.07), transparent 72%)',
+          backgroundAttachment: 'fixed',
+        },
         // Digits of equal width: prices line up and do not jump while they change.
         '.numbers': { fontVariantNumeric: 'tabular-nums' },
         '@media (prefers-reduced-motion: reduce)': {
@@ -104,7 +111,19 @@ export const theme = createTheme({
     },
     MuiButton: {
       defaultProps: { disableElevation: true },
-      styleOverrides: { root: { borderRadius: 10, minHeight: 40 }, sizeSmall: { minHeight: 34 } },
+      styleOverrides: {
+        root: {
+          borderRadius: 11,
+          minHeight: 42,
+          transition: 'transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease',
+          '&:hover': { transform: 'translateY(-1px)' },
+          '&.Mui-focusVisible': {
+            outline: '3px solid var(--mui-palette-primary-main)',
+            outlineOffset: 2,
+          },
+        },
+        sizeSmall: { minHeight: 36 },
+      },
     },
     MuiOutlinedInput: { styleOverrides: { root: { borderRadius: 11 } } },
     MuiAlert: { styleOverrides: { root: { borderRadius: 11 } } },
@@ -118,7 +137,12 @@ export const theme = createTheme({
     MuiMenu: { styleOverrides: { paper: { borderRadius: 11 } } },
     MuiCard: {
       defaultProps: { variant: 'outlined' },
-      styleOverrides: { root: { borderRadius: 15 } },
+      styleOverrides: {
+        root: {
+          borderRadius: 18,
+          transition: 'border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease',
+        },
+      },
     },
     MuiChip: { styleOverrides: { root: { fontWeight: 560 } } },
     MuiTextField: { defaultProps: { fullWidth: true } },

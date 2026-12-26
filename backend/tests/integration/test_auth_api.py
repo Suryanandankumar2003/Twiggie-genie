@@ -302,3 +302,55 @@ def test_password_errors_point_at_the_password_field(api: TestClient) -> None:
     response = register(api, email=email, password=f"my {email.split('@')[0]} pass")
     assert response.status_code == 422
     assert response.json()["error"]["details"][0]["field"] == "body.password"
+
+
+def test_change_password_rotates_the_current_session_and_revokes_others(api: TestClient) -> None:
+    email = unique_email()
+    original = register(api, email=email).json()
+    old_token = original["access_token"]
+    response = api.post(
+        "/api/auth/change-password",
+        headers=bearer(old_token),
+        json={"current_password": GOOD_PASSWORD, "new_password": "new-secure-passphrase-42"},
+    )
+
+    assert response.status_code == 200
+    changed = response.json()
+    assert set(changed) == {"access_token", "token_type", "expires_in", "user"}
+    assert "new-secure-passphrase-42" not in response.text
+    new_token = changed["access_token"]
+    assert api.get("/api/auth/me", headers=bearer(old_token)).status_code == 401
+    assert api.get("/api/auth/me", headers=bearer(new_token)).status_code == 200
+    assert _login(api, email, GOOD_PASSWORD).status_code == 401
+    assert _login(api, email, "new-secure-passphrase-42").status_code == 200
+
+
+def test_wrong_current_password_does_not_change_the_account(api: TestClient) -> None:
+    email = unique_email()
+    token = register(api, email=email).json()["access_token"]
+    response = api.post(
+        "/api/auth/change-password",
+        headers=bearer(token),
+        json={
+            "current_password": "wrong-current-password",
+            "new_password": "new-secure-passphrase-42",
+        },
+    )
+
+    assert response.status_code == 400
+    assert error_code(response) == "current_password_incorrect"
+    assert api.get("/api/auth/me", headers=bearer(token)).status_code == 200
+    assert _login(api, email).status_code == 200
+
+
+def test_change_password_rejects_weak_passwords(api: TestClient) -> None:
+    token = register(api).json()["access_token"]
+    response = api.post(
+        "/api/auth/change-password",
+        headers=bearer(token),
+        json={"current_password": GOOD_PASSWORD, "new_password": "password1"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["details"][0]["field"] == "body.new_password"
+    assert api.get("/api/auth/me", headers=bearer(token)).status_code == 200

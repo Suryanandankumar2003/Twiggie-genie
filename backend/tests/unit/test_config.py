@@ -16,6 +16,7 @@ SETTINGS_ENV_VARS = [
     "FRONTEND_URL",
     "MCP_PUBLIC_URL",
     "MCP_INTERNAL_URL",
+    "FORWARDED_ALLOW_IPS",
     "CONFIRMATION_TTL_SECONDS",
     "CORS_ORIGINS",
     "LOG_LEVEL",
@@ -77,6 +78,18 @@ def test_mcp_url_must_point_at_the_mcp_path() -> None:
 def test_mcp_url_trailing_slash_is_normalised() -> None:
     settings = Settings(_env_file=None, mcp_public_url="https://api.example.com/mcp/")  # type: ignore[call-arg]
     assert settings.mcp_public_url == "https://api.example.com/mcp"
+
+
+@pytest.mark.parametrize("value", ["10.0.0.1", "10.0.0.0/8,2001:db8::/32", "*"])
+def test_forwarded_allow_ips_accepts_proxy_addresses_and_networks(value: str) -> None:
+    settings = Settings(_env_file=None, forwarded_allow_ips=value)  # type: ignore[call-arg]
+    assert settings.forwarded_allow_ips == value
+
+
+@pytest.mark.parametrize("value", ["not-an-ip", "10.0.0.1,", ",10.0.0.1", "10.0.0.1,,10.0.0.2"])
+def test_forwarded_allow_ips_rejects_malformed_entries(value: str) -> None:
+    with pytest.raises(ValidationError, match="FORWARDED_ALLOW_IPS"):
+        Settings(_env_file=None, forwarded_allow_ips=value)  # type: ignore[call-arg]
 
 
 def test_confirmation_ttl_has_safe_bounds() -> None:

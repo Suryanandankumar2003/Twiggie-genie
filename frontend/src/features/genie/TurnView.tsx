@@ -8,6 +8,7 @@ import { Link as RouterLink } from 'react-router'
 import { formatInr, formatIstTime, plural } from '../../utils/format'
 import { type Part, PRESSED, type Turn } from './chat'
 import RichText from './RichText'
+import SpeechControls from './SpeechControls'
 import ToolTrace from './ToolTrace'
 
 const BUTTON_WORDS: Record<string, string> = {
@@ -90,6 +91,7 @@ function PartView({
           }}
         >
           <RichText text={part.text} />
+          <SpeechControls text={part.text} />
         </Box>
       )
   }

@@ -12,6 +12,12 @@ Every other AI client can order too, through a remote **MCP server** at `/mcp`.
 Built for the **AccioJob India AI Open 2026, AI Engineer Round 2**. Orders are
 simulated: no payment is taken and no real food is bought.
 
+> **Deployment status:** locally implemented and tested; no live URL has been
+> verified yet. The recommended zero-cost candidate is a Render static site and
+> free FastAPI web service with Neon Free PostgreSQL. The API may sleep between
+> requests, Neon may suspend compute at its monthly quota, and neither free tier
+> provides an uptime guarantee. See [deployment research](docs/DEPLOYMENT.md).
+
 ![Home page: "Order food by just asking", with a thali of eight cuisines](docs/images/home.png)
 
 **Contents:** [What it can do](#what-it-can-do) ·
@@ -38,6 +44,29 @@ simulated: no payment is taken and no real food is bought.
 | **M4** Conversation | A real language model that orders through the same MCP tools. "Make it two", "swap it for something less spicy", "remove the last one". It asks when a wish is unclear, streams its answers, and shows which tools it used |
 | **M5** Safety | Allergens, diet, budget and opening hours are checked on the server at every step. A second confirmation above ₹2,000. Hidden instructions in restaurant texts have no effect |
 | **M6** Evaluation | A script that runs the 40 official sentences with the real model and checks the results in the database |
+
+### Phase 11 extras
+
+| Feature | Current support |
+|---|---|
+| Preference memory | Learns frequent dishes and cuisines from completed non-cancelled orders. It is private to the signed-in user and can be switched off or cleared. Past orders never authorize a new cart or order. |
+| Recommendations | Past-order, time-of-day and weather suggestions use the live catalogue, current profile rules, city, restaurant hours and payable-price limits. Reasons are shown with suggestions. |
+| Live tracking | Order pages and the Genie chat receive authenticated SSE status updates and reconnect from the last timeline event. |
+| Hinglish | The same Groq agent handles Hindi, English and mixed-language requests; existing tool, profile and checkout safeguards still decide what can happen. |
+| Voice | Browser speech recognition (English/Hindi where the browser supports it) fills editable chat text. Browser speech synthesis has play, pause and stop controls. Text chat remains available. |
+| Group ordering | Expiring invitation links let authenticated participants contribute safe items. Each item's contributor and the owner are rechecked, the group budget is enforced, and only the owner can approve checkout. |
+| Weather | Optional Open-Meteo live conditions, using the signed-in user's delivery coordinates. Weather failure returns an unavailable message; no weather data is invented. |
+| Delivery address | Choose **Use my location** or **Pick on map** to suggest a street, area and PIN. Review the suggestion and add the house or flat number before saving. |
+| Homepage discovery | A thali with a mixed-food center and up to eight linked cuisine photo plates, followed by restaurant and dish picks. Restaurant cards open the menu; dish cards open that menu filtered to the selected item. Personal and time-based recommendations appear underneath for signed-in users. Photos are representative and do not claim to show a particular restaurant's storefront. |
+
+Voice availability depends on the browser and its installed voices. Weather suggestions default to Open-Meteo and can be disabled with `WEATHER_PROVIDER=disabled`.
+
+Address lookup sends a copy of the selected coordinates rounded to four decimal
+places to [Photon](https://github.com/komoot/photon#demo-server). Its demo
+server is for occasional use. Set `ADDRESS_LOOKUP_PROVIDER=disabled` on the
+backend for local city matching and manual address entry. Choosing a pin
+keeps its original coordinates for delivery. GPS requires browser permission
+on localhost or HTTPS.
 
 Built with Python 3.12, FastAPI, SQLAlchemy 2, PostgreSQL (or SQLite), the official
 MCP SDK, Groq, React 19, TypeScript, Vite and Material UI.
@@ -197,12 +226,16 @@ uv pip install --python backend\.venv\Scripts\python.exe -r backend\requirements
 
 cd backend
 .\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-alembic upgrade head                  # creates the database (16 tables)
+alembic upgrade head                  # creates or updates the database schema
 python scripts\fetch_dataset.py       # downloads the official dataset and checks it
 python scripts\prepare_dataset.py
 python scripts\seed_database.py       # 120 restaurants, 3,000 dishes; safe to repeat
 uvicorn app.main:app --reload         # http://localhost:8000
 ```
+
+After updating the project to a revision that adds or changes database tables,
+run `alembic upgrade head` again before starting the server. Migrations preserve
+existing data and bring the local SQLite schema up to the code's current head.
 
 <details>
 <summary>Without <code>uv</code>, with a normal Python 3.12</summary>
@@ -264,9 +297,9 @@ Everything in containers (web page at <http://localhost:8080>):
 docker compose up --build
 ```
 
-The images contain no dataset, so a new database must be seeded from outside.
-Docker is not installed on the development computer: these two ways have not been
-tried yet.
+The images contain no dataset, so seed a new database from outside the image.
+Docker Desktop is installed, but its engine is unavailable in the current
+development session, so the Compose stack and image builds have not been run.
 
 </details>
 
@@ -274,6 +307,10 @@ tried yet.
 
 Get a token. The endpoint for evaluations creates a new user with the profile you
 send; a normal login works as well.
+
+For a human test account, use **Create account** in the web app. For a disposable
+MCP/evaluation identity, use this endpoint; each valid call creates a fresh,
+isolated user. Do not commit or share the returned bearer token.
 
 ```powershell
 $body  = @{ diet = "veg"; allergens = @("peanuts"); city = "Gurugram"; budget = 500 } | ConvertTo-Json
@@ -334,6 +371,7 @@ every description and result, but only the client can keep that promise
 | `POST /api/eval/token` | A new isolated user for an evaluation; answers exactly `{"token": "..."}` | no |
 | `POST /api/auth/register`, `/login`, `/logout`, `GET /api/auth/me` | Accounts | |
 | `GET`, `PATCH /api/profile` | Diet, allergies, budget, address | yes |
+| `POST /api/profile/address-lookup` | Suggest address fields for a delivery pin without saving | yes |
 | `GET /api/restaurants`, `/api/dishes`, `/api/restaurants/{id}/menu`, `/api/cities`, `/api/cuisines` | Search; with a login, your profile is applied | optional |
 | `/api/cart`, `/api/cart/items` | Cart | yes |
 | `/api/orders`, `/api/orders/preview`, `/api/orders/confirm-high-value` | Preview, order, track, cancel | yes |
@@ -352,21 +390,60 @@ All settings are environment variables, explained one by one in
 | Variable | Meaning |
 |---|---|
 | `GROQ_API_KEY` | Key for the language model. Stays on the server |
-| `GROQ_MODEL` | One model or several, separated by commas. The next ones step in when the first is at its limit |
+| `GROQ_MODEL` | Preferred model followed by comma-separated fallbacks; default `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b` |
 | `DATABASE_URL` | SQLite file (default) or PostgreSQL |
-| `JWT_SECRET` | Signs the login tokens. Production refuses to start with the default |
+| `JWT_SECRET` | Signs login tokens. Production refuses the development default or a short secret; generate a unique value with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `ENFORCE_OPENING_HOURS` | `false` lets you order at night |
 | `CORS_ORIGINS`, `FRONTEND_URL`, `MCP_PUBLIC_URL`, `MCP_INTERNAL_URL` | Addresses, needed as soon as it runs somewhere else |
+| `FORWARDED_ALLOW_IPS` | Required in production; comma-separated trusted proxy IPs/CIDRs for Uvicorn client-IP rate limiting |
 | `CONFIRMATION_TTL_SECONDS` | How long a preview can be confirmed (300) |
 | `TAX_RATE_BASIS_POINTS`, `DELIVERY_FEE_*` | GST and delivery fee |
 
+Only the backend reads `GROQ_API_KEY`. The frontend build receives only its
+public `VITE_API_BASE_URL`; never pass provider keys as frontend build args.
+Production startup requires PostgreSQL, HTTPS public URLs, an exact CORS origin,
+a strong JWT secret, the Groq key/model, and a configured trusted-proxy list.
+
+### Migration and dataset seeding
+
+For a new database, run migrations first, then fetch and validate the official
+dataset and seed it. The seed uses the official restaurant/dish IDs, never
+deletes catalogue rows, and is safe to repeat. On a production database, inspect
+the target and take a provider snapshot/backup before running either command.
+The seeder requires an extra explicit flag in production and supports a rollback
+dry run:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe scripts\fetch_dataset.py
+.\.venv\Scripts\python.exe scripts\prepare_dataset.py
+.\.venv\Scripts\python.exe scripts\seed_database.py --dry-run --allow-production
+.\.venv\Scripts\python.exe scripts\seed_database.py --allow-production
+```
+
+The official dataset is not bundled in the image or committed because its
+redistribution licence is unknown. Keep the verified processed files available
+to the release operator for seeding.
+
 ## Tests
 
-| What | Result on 23 December 2026 |
+Most recent local results come from Phase 12 on 26 December 2026:
+
+| What | Actual result |
 |---|---|
-| Backend with SQLite, and again with PostgreSQL 16 | 1,887 passed on each, 0 failed |
-| Frontend (Vitest) | 121 passed, 0 failed |
-| Browser tests (Playwright), desktop and phone | 38 passed, 0 failed, 2 skipped on purpose |
+| Backend, SQLite | 1,908 passed, 0 failed |
+| Backend, PostgreSQL | Not verified in Phase 12; no authorized test connection was available |
+| Frontend Vitest | 132 passed, 0 failed (17 files) |
+| Lint, formatting, type-check and production frontend build | Passed; build used an example API URL, not a deployed endpoint |
+| Official MCP SDK smoke against local Streamable HTTP server | Passed auth, token, initialization, tool discovery, all 8 required tools and simulated order lifecycle |
+| Docker Compose validation | Passed; image builds/runtime were blocked because Docker engine was unavailable |
+| Playwright full run | No clean suite exit: the runner stalled. Two desktop Genie cases passed on focused rerun (2/2); the whole suite is not claimed as passing. |
+| Phase 10 official model evaluation | 38/40 on the main run, zero recorded constraint violations; the two failed intents passed in a separate fresh rerun. This is not a 40/40 single-run result. |
+
+Public deployment, hosted PostgreSQL, live Groq calls, public MCP and the
+incognito browser flow remain unverified. See [`docs/PROGRESS.md`](docs/PROGRESS.md)
+and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the exact gates.
 
 These tests use a scripted model. How well the real one understands people is
 measured by the evaluation above.
@@ -426,6 +503,10 @@ docs/             see below
 ## Known limits
 
 - **Not deployed yet.** There is no live link so far.
+- **Free hosting has no uptime guarantee.** Render Free sleeps after 15 idle
+  minutes; the first request can take about a minute. Neon Free suspends database
+  compute after 100 CU-hours or 5 GB transfer in a month. Both stop short of a
+  firm availability guarantee.
 - **Groq's free plan** allows 100 requests a day for each model, shared by all
   users: enough to try it, not for many people at once.
 - **A language model can misunderstand you.** Then you get a wrong suggestion, but
@@ -435,6 +516,17 @@ docs/             see below
 - **Run one server process.** Open confirmations of the chat and the rate limits
   are kept in memory.
 - The dataset has no pictures, so the dishes are drawings.
+
+## AI usage log
+
+- **Groq** runs the real ordering agent using the configured `GROQ_MODEL` list.
+  The model proposes tool calls; backend services and explicit user confirmation
+  decide whether any state change is allowed.
+- **OpenAI Codex** assisted with implementation, review and documentation. The
+  developer remains responsible for understanding and checking the changes;
+  repository test and evaluation results are recorded with their actual run
+  status in [`docs/PROGRESS.md`](docs/PROGRESS.md) and
+  [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ---
 

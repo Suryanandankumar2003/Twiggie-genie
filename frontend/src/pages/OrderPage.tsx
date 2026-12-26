@@ -3,10 +3,10 @@ import Button from '@mui/material/Button'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router'
 
-import { fetchOrder } from '../api/orders'
+import { fetchOrder, followOrder } from '../api/orders'
 import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
 import PageHeader from '../components/PageHeader'
@@ -19,23 +19,24 @@ import type { Order } from '../types/order'
 import { errorCode } from '../utils/errors'
 import { formatInr, formatIstDateTime, formatIstTime } from '../utils/format'
 
-const REFRESH_MS = 10_000
-
 export default function OrderPage() {
   const { reference = '' } = useParams()
   const { data, error, reload } = useResource(`order:${reference}`, (signal) =>
     fetchOrder(reference, signal),
   )
+  const [live, setLive] = useState<Order | null>(null)
+  const shown = live?.reference === reference ? live : data
 
-  // Live tracking: ask again until the order is delivered or cancelled.
-  const moving = data !== undefined && !data.is_terminal
+  // The stream sends full snapshots and reconnects from its last event id.
+  const moving = shown !== undefined && !shown.is_terminal
   useEffect(() => {
     if (!moving) return
-    const timer = setInterval(reload, REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [moving, reload])
+    const controller = new AbortController()
+    void followOrder(reference, controller.signal, setLive)
+    return () => controller.abort()
+  }, [moving, reference])
 
-  if (!data) {
+  if (!shown) {
     if (errorCode(error) === 'order_not_found') {
       return (
         <EmptyState
@@ -59,8 +60,8 @@ export default function OrderPage() {
   }
   return (
     <Box sx={{ maxWidth: 960, mx: 'auto' }}>
-      <PageHeader title={`Order ${data.reference}`}>
-        {data.restaurant.name}, placed {formatIstDateTime(data.placed_at)}
+      <PageHeader title={`Order ${shown.reference}`}>
+        {shown.restaurant.name}, placed {formatIstDateTime(shown.placed_at)}
       </PageHeader>
       {error ? (
         <Box sx={{ mb: 2 }}>
@@ -75,18 +76,27 @@ export default function OrderPage() {
           alignItems: 'start',
         }}
       >
-        <Stack spacing={3}>
+        <Stack
+          spacing={3}
+          sx={{
+            p: { xs: 2, sm: 3 },
+            border: 1,
+            borderColor: 'divider',
+            borderRadius: 4,
+            bgcolor: 'background.paper',
+          }}
+        >
           <Typography variant="h3" component="p" role="status">
-            {headline(data)}
+            {headline(shown)}
           </Typography>
-          <Timeline order={data} />
-          {data.can_cancel ? (
+          <Timeline order={shown} />
+          {shown.can_cancel ? (
             <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-              <CancelOrder order={data} onDone={reload} />
+              <CancelOrder order={shown} onDone={reload} />
             </Stack>
           ) : null}
         </Stack>
-        <Receipt order={data} />
+        <Receipt order={shown} />
       </Box>
     </Box>
   )

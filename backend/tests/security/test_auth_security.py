@@ -245,6 +245,8 @@ PUBLIC_PATH_PARAMETERS = {
     "{item_id}",
     "{reference}",
     "{conversation_id}",
+    # Opaque group-session UUID; every route checks membership before access.
+    "{group_id}",
 }
 
 

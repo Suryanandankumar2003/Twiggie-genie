@@ -8,11 +8,16 @@ import { endSession, startSession } from '../src/api/session'
 import { routes } from '../src/routes'
 import { theme } from '../src/theme'
 import { account, makeCart, makeProfile } from './fixtures'
+import { quietOrderStream } from './helpers'
 
 /** What the app asks for on almost every page of a logged-in user. */
 export const BASICS = {
   'GET /api/profile': makeProfile(),
   'GET /api/cart': makeCart(0),
+  'GET /api/preferences/memory': { enabled: true, dishes: [], cuisines: [] },
+  'GET /api/recommendations': { items: [], message: null },
+  'GET /api/recommendations/time': { context: 'lunch', items: [], message: null },
+  'GET /api/orders/:id/events': quietOrderStream,
 }
 
 /** The real app, with all its routes and shared state, at this address. */

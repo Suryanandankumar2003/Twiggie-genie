@@ -173,7 +173,17 @@ describe('a menu', () => {
     fakeBackend({ ...BASICS, [MENU]: menu })
     renderApp('/restaurants/R901')
     expect(await screen.findByText(/<img src=x onerror=alert\(1\)> Tasty/)).toBeInTheDocument()
-    expect(document.querySelector('img')).toBeNull()
+    const photo = document.querySelector('img')
+    expect(photo).toHaveAttribute('src', '/images/dishes/masala-dosa.jpg')
+    expect(photo).not.toHaveAttribute('onerror')
+  })
+
+  it('opens directly to the selected dish from a recommendation', async () => {
+    const backend = fakeBackend({ ...BASICS, [MENU]: menu })
+    renderApp('/restaurants/R901?q=Masala%20Dosa')
+
+    expect(await screen.findByRole('button', { name: 'Add Masala Dosa' })).toBeInTheDocument()
+    expect(backend.sent(MENU)[0]?.query.q).toBe('Masala Dosa')
   })
 
   it('invites visitors to log in, and brings them back', async () => {

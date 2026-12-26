@@ -97,6 +97,9 @@ def setup_logging(level: str = "INFO", log_format: str = "text") -> None:
     root.handlers = [handler]
     root.setLevel(level)
 
+    # The HTTP client's INFO messages include query strings with coordinates.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+
     # Route uvicorn's own logs through our handler instead of its default one.
     for name in ("uvicorn", "uvicorn.error"):
         uvicorn_logger = logging.getLogger(name)

@@ -51,3 +51,16 @@ def test_browser_mcp_clients_on_an_allowed_origin_pass_the_preflight(client: Tes
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == ALLOWED_TEST_ORIGIN
+
+
+def test_order_stream_reconnect_header_passes_preflight(client: TestClient) -> None:
+    response = client.options(
+        "/api/orders/TG-12345678/events",
+        headers={
+            "Origin": ALLOWED_TEST_ORIGIN,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,last-event-id",
+        },
+    )
+    assert response.status_code == 200
+    assert "last-event-id" in response.headers["access-control-allow-headers"].lower()

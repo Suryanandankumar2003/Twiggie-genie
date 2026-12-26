@@ -395,6 +395,28 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/log
 $auth = @{ Authorization = "Bearer $token" }
 ```
 
+### `POST /api/auth/change-password` → `200`
+
+Registered users send the current and new passwords with their bearer token:
+`{"current_password":"...","new_password":"..."}`. The new password must
+meet the same strength rules as registration. The response is a fresh
+`TokenResponse`: save its token for this device. Other devices' tokens are
+revoked. Evaluation accounts cannot change a password.
+
+| Case | Status | `code` |
+|---|---|---|
+| Current password is incorrect or the new password is unchanged | 400 | `current_password_incorrect` / `password_unchanged` |
+| New password is too weak or contains the account email | 422 | `validation_error` |
+| Too many attempts | 429 | `rate_limited` |
+
+```powershell
+$change = @{ current_password = "mango lassi at noon"; new_password = "a-new-secure-passphrase-92" } | ConvertTo-Json
+$session = Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/auth/change-password `
+  -Headers $auth -ContentType "application/json" -Body $change
+$token = $session.access_token
+$auth = @{ Authorization = "Bearer $token" }
+```
+
 ### `GET /api/auth/me` → `200`
 
 The account the token belongs to: `{id, account_type, email, name, created_at}`.
@@ -460,6 +482,24 @@ Always the token owner's profile; there is no user id anywhere in the request.
   `city_reference` (no coordinates were given, so the city's reference
   point is used, P05).
 
+### `POST /api/profile/address-lookup` → `200`
+
+The signed-in user sends a JSON body with numeric `lat` and `lng` in degrees.
+The response contains `city` and nullable `line1` (street), `line2` (area)
+and `pincode`. This operation does not save an address.
+
+The nearest supported city must be within 40 km. The backend sends only
+rounded coordinates and search parameters to Photon for a nearby street,
+locality and six-digit PIN. It ignores house numbers and place names that
+could belong to a neighbour. Missing information stays null. A provider
+outage or `ADDRESS_LOOKUP_PROVIDER=disabled` returns the city alone.
+Review the suggestion and submit the original pin with the edited address
+via `PATCH /api/profile`.
+
+Unauthenticated requests return 401. Invalid input and unsupported pins
+return 422. Each process allows 10 lookups per user per minute, then
+returns 429 with `Retry-After`.
+
 ### `PATCH /api/profile` → `200` (the updated profile)
 
 Send only the fields to change. At least one field is required.
@@ -476,6 +516,7 @@ Send only the fields to change. At least one field is required.
 Address rules:
 
 - `line1` is required (1–200 characters) and `label` defaults to `"Home"`.
+  The old placeholders `Map location` and `Device location` are rejected.
 - `pincode` must be 6 digits, not starting with 0.
 - Send both `lat` and `lng`, or neither. Coordinates must be within 40 km
   of the city's reference point (`422 address_outside_city`). Without them

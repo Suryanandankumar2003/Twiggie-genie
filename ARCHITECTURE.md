@@ -32,6 +32,92 @@
       (timestamps always stored in UTC; see D-008)
 ```
 
+### Proposed hosted shape (not deployed or verified)
+
+```mermaid
+flowchart LR
+  B[Browser] -->|HTTPS REST + SSE| EDGE[Render HTTPS ingress]
+  B -->|Static assets| CDN[Render global static CDN]
+  CDN --> B
+  MCP[External MCP client] -->|HTTPS Streamable HTTP + Bearer token| EDGE
+  EDGE --> API[FastAPI / Uvicorn<br/>one process]
+  API -->|SQLAlchemy + psycopg| PG[(PostgreSQL)]
+  API -->|HTTPS, server key only| GROQ[Groq model API]
+  RENDER[Candidate: Render web + static] -.-> EDGE
+  NEON[Candidate: Neon Postgres] -.-> PG
+```
+
+The Render/Neon labels are a researched candidate, not a deployed topology.
+The app uses one backend process because rate-limit counters and open chat
+confirmation state are in process memory. PostgreSQL stores durable user,
+cart, order and catalogue state. The Groq key is only present in the backend
+runtime environment; `VITE_API_BASE_URL` is a public URL baked into the SPA.
+
+### Authentication and API path
+
+```mermaid
+sequenceDiagram
+  actor U as User or MCP client
+  participant API as FastAPI / MCP
+  participant Auth as Auth service
+  participant DB as PostgreSQL
+  U->>API: Register/login or POST /api/eval/token
+  API->>Auth: Validate profile/password and issue JWT
+  Auth->>DB: Store account/profile state
+  Auth-->>U: Bearer token (fresh isolated user for eval token)
+  U->>API: REST or /mcp with Authorization: Bearer
+  API->>Auth: Verify signature, issuer, audience, expiry and revocation
+  Auth->>DB: Resolve active user
+  API->>DB: Service query scoped to that user
+  API-->>U: Typed response or SSE events
+```
+
+Tokens are signed by the backend with `JWT_SECRET`; the browser stores its own
+login token, and MCP clients provide their token in the HTTP header. The model
+does not receive JWT secrets or database credentials.
+
+### Preview and confirmation lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> Cart
+  Cart --> Previewed: preview rechecks rules and prices
+  Previewed --> Cart: cart edit / invalidate
+  Previewed --> Expired: TTL reached
+  Previewed --> Placed: one explicit approval, total <= ₹2,000
+  Previewed --> NeedsSecondApproval: total > ₹2,000
+  NeedsSecondApproval --> Placed: separate explicit approval
+  Placed --> Consumed: one-time use recorded
+  Expired --> [*]
+  Consumed --> [*]
+```
+
+The server returns the random confirmation ID once and stores only its SHA-256
+digest, tied to the user, cart version, cart fingerprint, total, stage and
+expiry. Placement locks the cart and rechecks current diet/allergens, budget,
+availability, opening hours, address, prices and confirmation state. A replay,
+expired ID or changed cart fails closed. Above ₹2,000 requires another
+confirmation before the same placement service accepts it.
+
+### Simulated order lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> placed
+  placed --> accepted: elapsed time
+  accepted --> preparing: elapsed time
+  preparing --> out_for_delivery: elapsed time
+  out_for_delivery --> delivered: ETA reached
+  placed --> cancelled: owner cancels before acceptance
+  accepted --> cancelled: owner cancels before preparation
+  delivered --> [*]
+  cancelled --> [*]
+```
+
+There is no courier, payment or background status worker. Status is derived
+from stored UTC timestamps when a request reads an order; status events are
+append-only and order snapshots are immutable.
+
 ## 2. Layers and their single responsibility
 
 | Layer | Responsibility | Must NOT contain |
@@ -630,6 +716,18 @@ lines for diet, allergens, fees and times: the application must not confirm
 itself. `scripts/run_attacks.py` sends attack messages to the real model. None of
 this is part of the deployed image. Method and results:
 [`docs/EVALUATION.md`](docs/EVALUATION.md), reasons: D-072.
+
+## 2l. ✅ Phase 11 extras
+
+`recommendation_service.py` reads real order snapshots owned by the authenticated user. Preference-memory settings (enabled and cleared-at) live in that user's existing `user_profiles.preferences` JSON. No new learned preference is copied into a safety profile. Recommendation candidates go back through catalogue services, which apply the current diet, allergens, city, budget and availability rules. Time suggestions use `Asia/Kolkata`; weather suggestions use the delivery address coordinates and a bounded, freshness-checked Open-Meteo response. Configure `WEATHER_PROVIDER=disabled` to turn off weather calls.
+
+`order_stream.py` emits full order snapshots only when the append-only timeline grows. The stream endpoint first verifies order ownership and revalidates the bearer token during each poll. Event IDs are timeline lengths, so reconnecting with `Last-Event-ID` resumes after the last delivered status. The browser stores a cursor per stream and updates both the order timeline and Genie chat card.
+
+Hindi/Hinglish support is part of the existing Groq agent: `agent/text.py` detects language for fixed messages and the system prompt tells the configured model to answer in the user's language. The same manual MCP tool loop and server-side services remain in use, so language does not change permissions or checkout confirmation.
+
+Voice is browser-only. `speech.ts` feature-detects the Web Speech recognition API and screens assistant text before synthesis. `Composer` leaves the transcript editable and reports permission failures while preserving ordinary text input. Browser support and installed English/Hindi voices vary by device.
+
+Group orders use `group_sessions`, `group_members` and `group_lines`. The invitation secret is random, expires after one hour and is stored as a SHA-256 digest. Authenticated membership gates every read and write. Each contribution is checked against its contributor and the owner; preparing checkout copies the aggregate into the owner's normal cart. Normal preview and placement services then enforce the usual confirmation flow and recheck every contributor's restrictions and group budget.
 
 ## 3. Security model (M1, M3, M5)
 

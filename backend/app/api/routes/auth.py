@@ -7,7 +7,13 @@ app/services/auth_service.py.
 from fastapi import APIRouter, Response, status
 
 from app.api.deps import AppSettings, ClientIp, CurrentUser, DbSession, Limiters
-from app.schemas.auth import AccountOut, LoginRequest, RegisterRequest, TokenResponse
+from app.schemas.auth import (
+    AccountOut,
+    ChangePasswordRequest,
+    LoginRequest,
+    RegisterRequest,
+    TokenResponse,
+)
 from app.schemas.errors import ErrorResponse
 from app.services import auth_service
 
@@ -52,6 +58,28 @@ def login(
 ) -> TokenResponse:
     """Exchange email and password for an access token."""
     return auth_service.login(db, body.email, body.password, settings, limiters, client_ip)
+
+
+@router.post(
+    "/change-password",
+    responses={
+        **_UNAUTHORIZED,
+        400: {"model": ErrorResponse, "description": "Current password is incorrect or unchanged"},
+        403: {"model": ErrorResponse, "description": "Password change unavailable"},
+        422: {"model": ErrorResponse, "description": "New password does not meet the rules"},
+        429: {"model": ErrorResponse, "description": "Too many attempts"},
+    },
+)
+def change_password(
+    body: ChangePasswordRequest,
+    user: CurrentUser,
+    db: DbSession,
+    settings: AppSettings,
+    limiters: Limiters,
+    client_ip: ClientIp,
+) -> TokenResponse:
+    """Change the logged-in registered user's password."""
+    return auth_service.change_password(db, user, body, settings, limiters, client_ip)
 
 
 @router.get("/me", responses=_UNAUTHORIZED)

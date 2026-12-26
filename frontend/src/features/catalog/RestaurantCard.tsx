@@ -5,11 +5,11 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { Link as RouterLink } from 'react-router'
 
-import Katori from '../../components/Katori'
 import RatingTag from '../../components/RatingTag'
 import VegMark from '../../components/VegMark'
 import type { RestaurantResult } from '../../types/catalog'
 import { formatInr, plural } from '../../utils/format'
+import DishPhoto from './DishPhoto'
 import { availabilityText, restaurantFacts } from './text'
 
 /** A restaurant with the dishes that match the search. The whole card is one link. */
@@ -23,13 +23,21 @@ export default function RestaurantCard({ restaurant }: { restaurant: RestaurantR
         display: 'flex',
         flexDirection: 'column',
         p: 2.5,
-        transition: 'border-color 120ms',
-        '&:hover, &:focus-within': { borderColor: 'primary.main' },
+        transition: 'border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease',
+        '&:hover, &:focus-within': {
+          borderColor: 'primary.main',
+          boxShadow: '0 14px 32px rgba(12, 28, 18, 0.09)',
+          transform: 'translateY(-2px)',
+        },
       }}
     >
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
         <Box sx={{ opacity: open ? 1 : 0.5 }}>
-          <Katori food={restaurant.cuisine} size={68} />
+          <DishPhoto
+            baseName={restaurant.matching_dishes[0]?.base_name ?? restaurant.cuisine}
+            alt=""
+            size={68}
+          />
         </Box>
         <Box sx={{ minWidth: 0, flexGrow: 1 }}>
           <Stack

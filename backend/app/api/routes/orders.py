@@ -8,9 +8,10 @@ orders: another user's reference is "not found".
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Response
+from fastapi import APIRouter, Header, Path, Query, Request, Response
+from fastapi.responses import StreamingResponse
 
-from app.api.deps import AppSettings, CurrentUser, DbSession, Now
+from app.api.deps import AppSettings, CurrentUser, DbSession, Now, get_now
 from app.api.routes.cart import IdempotencyKey
 from app.schemas.errors import ErrorResponse
 from app.schemas.order import (
@@ -24,6 +25,7 @@ from app.schemas.order import (
     PreviewOrderIn,
 )
 from app.services import order_service
+from app.services.order_stream import stream_order
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
@@ -108,6 +110,33 @@ def list_orders(
 def track_order(reference: OrderReference, user: CurrentUser, db: DbSession, now: Now) -> OrderOut:
     """One of your orders, with its status brought up to date and its full timeline."""
     return order_service.get_order(db, user, reference, now)
+
+
+@router.get("/{reference}/events", responses={401: _ERRORS[401], 404: _ERRORS[404]})
+def order_events(
+    reference: OrderReference,
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    settings: AppSettings,
+    now: Now,
+    last_event_id: Annotated[int, Header(ge=0, le=1000)] = 0,
+) -> StreamingResponse:
+    # Check ownership before opening a long-lived connection. The stream
+    # rechecks the bearer on every poll, so logout also ends it.
+    order_service.get_order(db, user, reference, now)
+    token = request.headers["authorization"].split(" ", 1)[1]
+    return StreamingResponse(
+        stream_order(
+            token,
+            reference,
+            settings,
+            last_event_id,
+            lambda: request.app.dependency_overrides.get(get_now, get_now)(),
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/{reference}/cancel", responses=_ERRORS)

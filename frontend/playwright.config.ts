@@ -36,6 +36,10 @@ export default defineConfig({
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 860 } },
     },
+    {
+      name: 'tablet',
+      use: { ...devices['Pixel 7'], viewport: { width: 820, height: 1100 } },
+    },
     { name: 'phone', use: devices['Pixel 7'] },
   ],
   webServer: [

@@ -324,7 +324,7 @@ def prepare_call(
             "This restaurant id was not returned by a search in this conversation. Never guess an "
             "id: look for the restaurant's name with search_restaurants first.",
         )
-    if name == "cancel_order" and not approval.asks_to_cancel(message):
+    if name == "cancel_order" and not approval.asks_to_cancel(message, args["order_reference"]):
         raise LimitError(
             "cancel_not_requested", "The user's latest message does not ask to cancel an order."
         )

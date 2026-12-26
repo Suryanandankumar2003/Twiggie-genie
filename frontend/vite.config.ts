@@ -51,7 +51,7 @@ function contentSecurityPolicy(apiBaseUrl = 'http://localhost:8000'): Plugin {
   const policy = [
     "default-src 'self'",
     "style-src 'self' 'unsafe-inline'", // Material UI writes <style> elements
-    "img-src 'self' data:",
+    "img-src 'self' data: https://tile.openstreetmap.org",
     `connect-src 'self' ${apiBaseUrl}`,
     "object-src 'none'",
     "base-uri 'self'",

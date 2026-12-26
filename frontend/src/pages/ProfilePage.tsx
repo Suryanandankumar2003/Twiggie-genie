@@ -15,7 +15,10 @@ import { useAuth } from '../context/auth'
 import { useCart } from '../context/cart'
 import { useNotify } from '../context/notifications'
 import { useProfile } from '../context/profile'
+import { isLocationLabel } from '../features/profile/address'
 import PreferenceFields from '../features/profile/PreferenceFields'
+import MemoryPanel from '../features/profile/MemoryPanel'
+import PasswordPanel from '../features/profile/PasswordPanel'
 import { allergenWords, budgetValue, preferencesOf } from '../features/profile/preferences'
 import { useSubmit } from '../hooks/useSubmit'
 import type { Profile } from '../types/account'
@@ -107,11 +110,15 @@ function ProfileForm({ profile }: { profile: Profile }) {
           Change address
         </Button>
       </Box>
+      <MemoryPanel />
+      {user?.account_type === 'registered' ? <PasswordPanel /> : null}
     </Stack>
   )
 }
 
 function addressText({ delivery_address: address }: Profile): string {
   if (!address) return 'Not set yet. You need one to order.'
+  if (isLocationLabel(address.line1))
+    return `Pin saved in ${address.city}. Add your street address.`
   return [address.line1, address.line2, address.city, address.pincode].filter(Boolean).join(', ')
 }

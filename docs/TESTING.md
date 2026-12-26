@@ -2,6 +2,48 @@
 
 > Results below are only ever copied from real test runs (rules 11 and 20).
 
+## Phase 12 verification (26 December 2026)
+
+| Check | Actual result |
+|---|---|
+| Full backend suite, SQLite, dataset required | **1,908 passed, 0 failed** in 336.77 seconds with a workspace-local pytest temp directory |
+| Backend Ruff and config tests | Ruff passed; config-focused suite **45 passed** |
+| Frontend format, lint, typecheck, Vitest and production build | Passed; Vitest **132 passed, 0 failed (17 files)** |
+| SQLite migration/schema/seed check | `alembic upgrade head` and `alembic check` passed; seed dry-run and two runs retained IDs and changed zero rows |
+| Local Streamable HTTP MCP smoke with official SDK client | Passed authentication, token, initialization, tool discovery, all eight required tools and simulated checkout/tracking/cancellation |
+| Compose syntax | Passed; Docker build and container health checks not run because Docker engine was unavailable |
+| PostgreSQL migration, seed and live-provider/deployment checks | Not verified; see `docs/DEPLOYMENT.md` for the access and approval gates |
+
+The initial full pytest attempt hit Windows permission errors while pytest
+created its default temp directory. The reported result above is from a fresh
+complete rerun using a temp directory inside the repository; it completed with
+exit code 0.
+
+### Delivery address lookup
+
+Run from the repository root in PowerShell.
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\python.exe -m pytest -q tests/integration/test_profile_api.py tests/unit/test_rate_limit.py tests/unit/test_logging.py tests/unit/test_config.py
+Pop-Location
+Push-Location frontend
+npm test -- tests/pages/accounts.test.tsx
+npm run test:e2e -- e2e/accounts.spec.ts --grep "delivery pin"
+npm run typecheck
+npm run lint
+npm run build
+Pop-Location
+```
+
+On 26 December 2026 the focused backend run passed 86 tests with a warning
+about the local pytest cache. The 18 account UI tests passed. Both desktop
+and phone browser cases passed and the runner exited with code 0 after the
+temporary servers were stopped manually. The browser tests use simulated
+GPS and intercept tile and lookup requests. They click the Leaflet map and
+check the saved profile through the API. A separate live Photon check used
+India Gate in Delhi. A physical phone's GPS accuracy was not measured.
+
 ## Phase 10 verification (25 December 2026)
 
 | Check | Actual result |
@@ -20,7 +62,28 @@ environment denies access to its default `C:\Users\surya\AppData\Local\Temp`
 directory. Retrying with `--basetemp` inside the workspace completed the full
 suite. The first parallel Playwright attempt printed one failed browser case
 and stalled during shutdown. A one-worker run outside the restricted process
-sandbox completed cleanly: 38 passed and 2 intentionally skipped.
+sandbox completed cleanly: 38 passed and 2 intentionally skipped. These are
+the Phase 10 results; the later Phase 11 rerun is recorded below.
+
+## Phase 11 verification (25 December 2026)
+
+| Check | Actual result |
+|---|---|
+| Full backend suite, SQLite | **1,900 passed, 0 failed** in 667.90 seconds. One pytest cache warning: the process could not write under `backend/.pytest_cache`. |
+| Backend Ruff | clean |
+| Vitest, one worker | **128 passed, 0 failed** |
+| Homepage discovery and selected-item menu tests | **17 passed, 0 failed** |
+| Frontend typecheck, ESLint, Prettier and production build | all completed with exit code 0 |
+| Playwright full run | All 40 desktop and phone cases started. The phone Genie cases passed; two desktop Genie cases failed initially. The process stalled before its final summary and was interrupted. |
+| Playwright focused desktop rerun | The two initially failing Genie cases passed (**2/2**); the process again stalled after reporting both passes. No clean overall Playwright exit code is available. |
+| Existing local SQLite migration | Upgraded from `a41c0f6b72de` to `d7f2e84aab11`; verified the group tables, `/ready` 200, `alembic check` clean, and group integration tests **4 passed**. |
+
+The backend count includes the group, order-stream and recommendation
+integration tests. Playwright artifacts from the interrupted run contain
+failure screenshots, but no completed failure report, so those cases are not
+counted as a passing full browser suite. A clean Playwright shutdown remains
+open. PostgreSQL, live external providers and deployed behavior were not
+verified.
 
 ## Strategy
 

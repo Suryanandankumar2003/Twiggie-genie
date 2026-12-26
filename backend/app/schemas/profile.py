@@ -1,4 +1,4 @@
-"""Request and response models for GET/PATCH /api/profile.
+"""Request and response models for the profile and delivery address.
 
 Every model sets ``extra="forbid"``: an unknown field is an error, not
 silently ignored. That is how "user_id", "email" or "account_type" smuggled
@@ -59,6 +59,13 @@ class AddressIn(BaseModel):
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
 
+    @field_validator("line1")
+    @classmethod
+    def _street(cls, value: str) -> str:
+        if " ".join(value.casefold().split()) in {"map location", "device location"}:
+            raise ValueError("enter a house, building or street for delivery")
+        return value
+
     @field_validator("pincode")
     @classmethod
     def _pincode(cls, value: str | None) -> str | None:
@@ -78,6 +85,22 @@ class AddressIn(BaseModel):
         if (self.lat is None) != (self.lng is None):
             raise ValueError("give both lat and lng, or neither")
         return self
+
+
+class AddressLookupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+class AddressSuggestion(BaseModel):
+    """A delivery city and any nearby details the customer can review."""
+
+    city: City
+    line1: AddressText | None = None
+    line2: AddressText | None = None
+    pincode: str | None = Field(default=None, pattern=_PINCODE_RE)
 
 
 class ProfileUpdate(BaseModel):

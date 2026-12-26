@@ -35,6 +35,8 @@ export const routes: RouteObject[] = [
           { path: 'orders', lazy: lazy(() => import('./pages/OrdersPage')) },
           { path: 'orders/:reference', lazy: lazy(() => import('./pages/OrderPage')) },
           { path: 'genie/:conversationId?', lazy: lazy(() => import('./pages/GeniePage')) },
+          { path: 'groups/new', lazy: lazy(() => import('./pages/CreateGroupPage')) },
+          { path: 'groups/:groupId', lazy: lazy(() => import('./pages/GroupPage')) },
         ],
       },
       { path: '*', element: <ErrorPage /> },

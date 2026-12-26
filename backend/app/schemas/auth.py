@@ -88,6 +88,23 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class ChangePasswordRequest(BaseModel):
+    """Change a registered user's password after checking the current one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: PasswordIn = Field(description="8 to 128 characters")
+
+    @field_validator("new_password")
+    @classmethod
+    def _new_password_is_not_trivial(cls, password: str) -> str:
+        lowered = password.lower()
+        if lowered in COMMON_PASSWORDS or len(set(password)) < 4:
+            raise ValueError("is too easy to guess; choose a longer, less common one")
+        return password
+
+
 class AccountOut(BaseModel):
     id: uuid.UUID
     account_type: AccountType

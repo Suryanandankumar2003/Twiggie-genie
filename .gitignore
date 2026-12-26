@@ -46,6 +46,10 @@ logs/
 # files nor data derived from them are committed. Anyone can recreate both:
 #   python scripts/fetch_dataset.py && python scripts/prepare_dataset.py
 # Only the manifest (counts, checksums, validation results) is committed.
+/dishes.json
+/twiggy_genie_v1/
+/twiggy_genie_v1.zip
+/gemini_agent_backup.zip
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*

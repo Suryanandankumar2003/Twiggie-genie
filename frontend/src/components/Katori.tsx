@@ -4,9 +4,8 @@ import type { ReactNode } from 'react'
 /**
  * A katori: the small steel bowl on an Indian thali, seen from above.
  *
- * The dataset has no photos, and stock photos would show food that nobody
- * sells here. So each cuisine and dish gets a drawn bowl instead, chosen by
- * words in its name. It is decoration only and hidden from screen readers.
+ * Generic fallback artwork for catalog dishes that do not have a verified
+ * photo. It is decoration only and hidden from screen readers.
  */
 export const STEEL =
   'conic-gradient(from 215deg, #f6f9f7, #a9b4ad, #eef3f0, #94a099, #dfe6e2, #a9b4ad, #f6f9f7)'

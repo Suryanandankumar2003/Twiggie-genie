@@ -5,10 +5,10 @@ There is no user id in the URL: the profile is always the token owner's.
 
 from fastapi import APIRouter
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import AppSettings, CurrentUser, DbSession, Limiters
 from app.schemas.errors import ErrorResponse
-from app.schemas.profile import ProfileOut, ProfileUpdate
-from app.services import profile_service
+from app.schemas.profile import AddressLookupIn, AddressSuggestion, ProfileOut, ProfileUpdate
+from app.services import address_lookup, profile_service
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
@@ -18,6 +18,19 @@ _UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Missing or invali
 @router.get("", responses=_UNAUTHORIZED)
 def get_profile(user: CurrentUser) -> ProfileOut:
     return profile_service.profile_out(user)
+
+
+@router.post("/address-lookup", responses=_UNAUTHORIZED)
+def suggest_address(
+    body: AddressLookupIn,
+    user: CurrentUser,
+    db: DbSession,
+    settings: AppSettings,
+    limiters: Limiters,
+) -> AddressSuggestion:
+    """Suggest delivery details for a selected pin without changing the profile."""
+    limiters.address_lookups.hit(user.id)
+    return address_lookup.suggest(db, body, settings)
 
 
 @router.patch(

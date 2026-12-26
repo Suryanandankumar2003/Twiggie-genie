@@ -11,7 +11,7 @@ import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useState } from 'react'
-import { Link as RouterLink, useParams } from 'react-router'
+import { Link as RouterLink, useParams, useSearchParams } from 'react-router'
 
 import { fetchMenu } from '../api/catalog'
 import EmptyState from '../components/EmptyState'
@@ -32,8 +32,9 @@ import { plural } from '../utils/format'
 
 export default function RestaurantPage() {
   const { restaurantId = '' } = useParams()
+  const [searchParams] = useSearchParams()
   const { user } = useAuth()
-  const [words, setWords] = useState('')
+  const [words, setWords] = useState(() => searchParams.get('q') ?? '')
   const [sort, setSort] = useState('recommended')
   const [showAll, setShowAll] = useState(false)
 

@@ -319,6 +319,25 @@ def test_a_restaurant_id_typed_by_the_user_is_not_a_guess(agent: AgentLab) -> No
     assert reply.tools == [("get_menu", None)]
 
 
+@pytest.mark.parametrize("message", ["do you confirm", "you sure", '"yes"', "yes ❌"])
+def test_ambiguous_consent_never_places(previewed: Chat, message: str) -> None:
+    previewed.lab.llm.steps = ["Please confirm the preview."]
+    response = previewed.post(message)
+    assert response.status_code == 200
+    assert previewed.orders() == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["don't cancel my order", "can I cancel?", "cancellation policy", "cancel mat karo"],
+)
+def test_non_requests_never_cancel(previewed: Chat, message: str) -> None:
+    ref = previewed.say("yes").one("order")["reference"]
+    reply = previewed.say(message, call("cancel_order", order_reference=ref), "No change.")
+    assert reply.tools == [("cancel_order", "cancel_not_requested")]
+    assert previewed.orders()[0]["status"] == "placed"
+
+
 def test_cancelling_needs_the_users_own_request(previewed: Chat) -> None:
     ref = previewed.say("yes").one("order")["reference"]
     cancel = call("cancel_order", order_reference=ref)

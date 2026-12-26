@@ -16,6 +16,7 @@ development default. Failing at startup is deliberate: a crash on deploy is
 much better than a live site signing tokens with a publicly known secret.
 """
 
+import ipaddress
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -128,6 +129,13 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr = SecretStr("")
     groq_model: str = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
 
+    # Optional live weather suggestions. Open-Meteo's free endpoint needs no key
+    # for non-commercial use; disable it when that licence does not apply.
+    weather_provider: Literal["disabled", "open_meteo"] = "open_meteo"
+
+    # Address suggestions for user-selected pins. Disable for city-only lookup.
+    address_lookup_provider: Literal["disabled", "photon"] = "photon"
+
     # --- The ordering agent (Phase 8, D-059) --------------------------------
     # Model calls per user message; the last one may not call tools.
     agent_max_steps: int = Field(default=8, ge=2, le=20)
@@ -145,6 +153,11 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:5173"
     mcp_public_url: str = "http://localhost:8000/mcp"
     mcp_internal_url: str = "http://localhost:8000/mcp"
+
+    # Uvicorn trusts X-Forwarded-For and X-Forwarded-Proto only when the
+    # socket peer is listed here. Empty means no proxy is trusted. Production
+    # must configure the actual host ingress so client-IP rate limits work.
+    forwarded_allow_ips: str = ""
 
     # --- Ordering safety ---------------------------------------------------
     confirmation_ttl_seconds: int = Field(default=300, ge=30, le=3600)
@@ -241,6 +254,32 @@ class Settings(BaseSettings):
                 )
         return origins
 
+    @field_validator("forwarded_allow_ips")
+    @classmethod
+    def _check_forwarded_allow_ips(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        if value == "*":
+            return value
+
+        entries = [item.strip() for item in value.split(",")]
+        if any(not item for item in entries):
+            raise ValueError(
+                "FORWARDED_ALLOW_IPS must be a comma-separated list without empty entries"
+            )
+        for item in entries:
+            try:
+                if "/" in item:
+                    ipaddress.ip_network(item, strict=False)
+                else:
+                    ipaddress.ip_address(item)
+            except ValueError as exc:
+                raise ValueError(
+                    "FORWARDED_ALLOW_IPS entries must be IP addresses, CIDR networks, or '*'"
+                ) from exc
+        return ",".join(entries)
+
     # ------------------------------------------------------------------------
     # Production safety check.
     # ------------------------------------------------------------------------
@@ -272,6 +311,9 @@ class Settings(BaseSettings):
             problems.append("GROQ_API_KEY is required")
         if not self.groq_models:
             problems.append("GROQ_MODEL is required")
+
+        if not self.forwarded_allow_ips:
+            problems.append("FORWARDED_ALLOW_IPS must list the trusted reverse proxy IPs or CIDRs")
 
         if not self.cors_origins:
             problems.append("CORS_ORIGINS must list at least one origin")

@@ -10,6 +10,7 @@ const PREVIEW = 'POST /api/orders/preview'
 const SECOND = 'POST /api/orders/confirm-high-value'
 const PLACE = 'POST /api/orders'
 const ORDER = 'GET /api/orders/:id'
+const EVENTS = 'GET /api/orders/:id/events'
 const CANCEL = 'POST /api/orders/:id/cancel'
 
 const placed = makeOrder('placed')
@@ -147,21 +148,35 @@ describe('tracking', () => {
     expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
   })
 
-  it('follows the order until it is delivered, then stops asking', async () => {
+  it('follows SSE status until delivered without reconnecting', async () => {
     vi.useFakeTimers()
-    const backend = fakeBackend({ ...BASICS, [ORDER]: makeOrder('out_for_delivery') })
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({
+      start(value) {
+        controller = value
+      },
+    })
+    const backend = fakeBackend({
+      ...BASICS,
+      [ORDER]: makeOrder('out_for_delivery'),
+      [EVENTS]: () => new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }),
+    })
     renderApp('/orders/TG-1A2B3C4D')
     const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
     await pass(500)
     expect(screen.getByRole('status')).toHaveTextContent('Arriving in about 8 min')
 
-    backend.answer(ORDER, makeOrder('delivered'))
-    await pass(10_000)
+    controller.enqueue(
+      new TextEncoder().encode(
+        `id: 5\nevent: order_status\ndata: ${JSON.stringify(makeOrder('delivered'))}\n\n`,
+      ),
+    )
+    await pass(100)
     expect(screen.getByRole('status')).toHaveTextContent('Delivered at 13:23 IST')
 
-    const asked = backend.sent(ORDER).length
+    const asked = backend.sent(EVENTS).length
     await pass(60_000)
-    expect(backend.sent(ORDER)).toHaveLength(asked)
+    expect(backend.sent(EVENTS)).toHaveLength(asked)
   })
 
   it('cancels after a second question, and then shows only what happened', async () => {

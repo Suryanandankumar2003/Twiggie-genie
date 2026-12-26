@@ -92,6 +92,13 @@ export function noAnswer(): never {
   throw new TypeError('Failed to fetch')
 }
 
+/** A status stream that stays open until the page unmounts. */
+export function quietOrderStream(): Response {
+  return new Response(new ReadableStream<Uint8Array>(), {
+    headers: { 'Content-Type': 'text/event-stream' },
+  })
+}
+
 function encode({ type, data }: AgentEvent): string {
   return `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`
 }

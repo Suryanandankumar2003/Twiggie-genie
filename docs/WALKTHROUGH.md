@@ -1050,5 +1050,5 @@ Numbering since Phase 6A (D-037, D-043):
 - ~~Phase 8: ordering agent and streaming~~ (done, see above)
 - ~~Phase 9: frontend features~~ (done, see above)
 - ~~Phase 10: evaluation~~ (done, see above)
-- Phase 11: Good-to-have and bonus features (*not started*)
-- Phase 12: Deployment, only with your approval (*not started*)
+- Phase 11: Good-to-have and bonus features (implemented locally; see `docs/PROGRESS.md` for current verification limits)
+- Phase 12: Deployment, pending an explicit deployment target and approval (*not started*)

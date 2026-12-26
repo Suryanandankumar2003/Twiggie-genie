@@ -93,6 +93,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Authorization",
             "Content-Type",
             "Idempotency-Key",
+            # Browser reconnects resume order SSE from the last timeline row.
+            "Last-Event-ID",
             REQUEST_ID_HEADER,
             # Sent by browser-based MCP clients (e.g. MCP Inspector, direct mode).
             "Mcp-Protocol-Version",

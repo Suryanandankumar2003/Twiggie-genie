@@ -2,11 +2,224 @@
 
 Status key: ⬜ not started · 🟨 in progress · ✅ done and tested · ⛔ blocked
 
-**Current phase: Phase 10 complete locally (25 December 2026).** The complete
-official run is finished: 38/40 baseline, zero violations; the two failed
-intents passed on fresh reruns. Six real-model attacks were resisted. The
-backend suite passed 1,889 tests; Vitest passed 121; Playwright passed 38 with
-2 intentional skips. Phase 11 has not begun.
+**Current phase: Phase 12 local preparation verified; production gates remain open (26 December 2026).** Phase 11 is implemented locally. Phase 10's
+official evaluation remains 38/40 with zero violations; the two failed intents
+passed on fresh reruns. Phase 11 added private order-derived memory and safe
+recommendations, authenticated live tracking, Hindi/Hinglish support, browser
+voice controls, group orders, and local time/weather suggestions. See the
+Phase 11 results below. Phase 12 work and exact current evidence follow.
+
+## Phase 12 local verification (26 December 2026)
+
+- **12.1 Production configuration:** removed runtime dependence on Gemini
+  settings, documented backend-only Groq configuration, and added required
+  production validation for JWT, HTTPS/CORS, PostgreSQL, Groq and trusted
+  forwarded-proxy addresses. Invalid proxy values fail validation. No secret
+  value is recorded here.
+- **12.2 Database:** local SQLite is migrated at `d7f2e84aab11`; `alembic
+check` reports no operations. Official seed dry-run and two actual idempotent
+  runs each found 120 restaurants and 3,000 dishes and changed zero rows,
+  preserving existing IDs. Read-only schema inspection found 20 tables, 49
+  indexes, 6 triggers and no foreign-key violations. PostgreSQL 16 is running,
+  but a password-protected local connection was unavailable; no database was
+  changed. PostgreSQL Phase 12 migration/seed proof is therefore still open.
+- **12.3 Containers:** `docker compose config --quiet` passed. Docker Desktop's
+  engine was unavailable, so image builds and container health/startup checks
+  could not run. The frontend image now uses the unprivileged nginx image and
+  both services have readiness health checks.
+- **12.4–12.7 Hosting, Groq and public MCP:** reviewed current Render, Neon and
+  Railway plans in `docs/DEPLOYMENT.md`; no resources were created. The
+  recommended no-cost option can sleep or hit quotas; paid continuity needs
+  approval. A local official MCP SDK smoke test passed all eight required
+  tools and checkout lifecycle against a disposable SQLite test server. The
+  actual configured Groq model could not be reached because outbound provider
+  access is blocked. No public endpoint exists to test.
+- **12.8 Git and secrets:** local ignored-file checks and a pattern scan found
+  no key-shaped strings in tracked files or existing commits. `.env`, local DB,
+  virtualenv and frontend build/dependency folders are ignored. This is not a
+  substitute for a full gitleaks/trufflehog history scan. GitHub visibility and
+  repository creation date remain unverified because GitHub access is blocked.
+- **12.9 Documentation:** README, architecture, deployment, testing and this
+  progress record document implementation, safety decisions and known limits.
+- **12.10 End-to-end:** local production frontend build and local MCP smoke
+  passed, but the requested fresh-user incognito workflow and live browser,
+  remote MCP and deployment smoke cannot be performed before an authorized
+  deployment.
+
+### Phase 12 checks actually run
+
+| Check                                                                 | Actual result                                                                                                                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Backend suite, SQLite, `REQUIRE_DATASET=1`, project-local pytest temp | **1,908 passed, 0 failed** in 336.77 seconds. The first attempt's 142 setup errors came from an inaccessible default Windows temp directory; this clean rerun passed.                |
+| Backend Ruff and targeted config tests                                | **Passed**; config-focused tests **45 passed**.                                                                                                                                      |
+| Frontend format, lint, typecheck, Vitest and production build         | **Passed**; Vitest **132 passed, 0 failed (17 files)**. Build used an example API URL and is not a connectivity check.                                                               |
+| Alembic head/check and official dataset seed                          | Passed on local SQLite; seed twice was idempotent and retained existing IDs.                                                                                                         |
+| Local Streamable HTTP MCP smoke via official client                   | Passed: auth rejection, evaluation token, initialization, discovery and all 8 mandatory tools, including preview, confirmation, tracking and cancellation. Disposable local DB only. |
+| Docker Compose syntax                                                 | Passed. Docker image builds/runtime                                                                                                                                                  | Not run: Docker engine unavailable. |
+| PostgreSQL 16 migrations, seed, constraints/triggers and concurrency  | Not verified in this phase; local server rejected a no-password connection. No production data touched.                                                                              |
+| Live Groq model/tool calls and public HTTPS deployment                | Not verified: provider network access blocked and no hosting choice/account approval/public URL.                                                                                     |
+| Incognito user journey and public remote MCP                          | Not run; depends on deployment.                                                                                                                                                      |
+
+PowerShell commands for repeatable local checks are in README and
+`docs/DEPLOYMENT.md`. The temporary pytest directory was removed after the run.
+
+### Phase 12 follow-up: lunch dish photos (26 December 2026)
+
+- Added local images and exact catalog-name mappings for the five dataset dishes
+  that previously fell back to generic bowl artwork: Mysore Masala Dosa, Paneer
+  Biryani, Paneer Tikka Salad, Sprouts Chaat and Veg Thali (Coastal).
+- Checked the official dataset against the map: all 46 canonical dish names now
+  resolve to local image files.
+- These are AI-generated illustrative menu images, not photos of a specific
+  restaurant's prepared dish. They are stored as optimized local JPGs and do
+  not add a runtime network dependency.
+- Frontend tests passed: 132 tests across 17 files, 0 failures. The production
+  frontend build passed, and the new JPGs are present in the built public assets.
+- Personalized, meal-time and weather suggestions now deduplicate by canonical
+  dish name across restaurants. Past-order frequency ranks candidates, with
+  newer orders breaking ties; the first eligible restaurant offer is retained.
+- Recommendation integration tests passed: 5 passed, 0 failed, including a
+  repeat-order case for the same food across multiple restaurants.
+- The group creation success screen now styles "Open group cart" as a prominent
+  button while retaining link navigation. Group page tests passed: 3 passed,
+  0 failed; Prettier check passed.
+- Successful account creation now shows a one-time "Welcome, {name}!" message;
+  successful login shows "Welcome back, {name}!". Account page tests passed:
+  11 passed, 0 failed; frontend typecheck and Prettier check passed.
+- Added a Profile password setting for registered accounts. It checks the
+  current password, validates a new one, rotates the token for this device and
+  revokes tokens on other devices. Auth API tests passed: 26 passed, 0 failed;
+  account UI tests passed: 12 passed, 0 failed. Ruff, ESLint, TypeScript,
+  Prettier and Ruff format checks passed.
+- "Use my location" now selects the nearest supported city and fills a
+  coordinate-based "Device location" address after browser permission. The
+  fields remain editable; no street address is invented from GPS coordinates.
+  Account/address UI tests passed: 13 passed, 0 failed. TypeScript, ESLint and
+  Prettier checks passed before the map picker follow-up; the combined
+  production build result is recorded below.
+- Added a Leaflet map picker beside device GPS. Opening the map centres it on
+  the chosen city's reference point (or the current device/map pin); tapping a
+  point stores its exact coordinates and selects the nearest supported city.
+  The generated "Map location" address remains editable. OpenStreetMap tiles
+  have visible attribution, use normal viewport-only loading, and are allowed
+  by the production content security policy. Account/address tests passed:
+  14 passed, 0 failed; frontend typecheck, lint, Prettier and production build
+  passed. Live tile loading was not exercised by the automated test.
+
+### Delivery address correction (26 December 2026)
+
+- The original picker saved its source label as the street. Both GPS and
+  map selection now call the authenticated address lookup. It selects the
+  nearest served city and suggests available street, area and PIN details.
+  The original coordinates are kept. The customer reviews and saves changes.
+- A saved placeholder can be corrected with **Find address for this pin**.
+  There is no background lookup of saved addresses. The form and API reject
+  both old labels as streets. Missing streets require manual entry.
+- The optional [Photon demo](https://github.com/komoot/photon#demo-server)
+  receives rounded coordinates for occasional user requests. One live check
+  at India Gate returned Shahjahan Road, Pandara Park and PIN 110003. Coverage
+  varies. A house or flat number still needs confirmation.
+- Focused results were 86 backend tests, 18 account UI tests and 2 browser
+  cases passed with zero failures. The browser cases used simulated GPS,
+  local tile and lookup replies, real Leaflet interaction and a temporary
+  database. Both temporary servers needed manual shutdown before Playwright
+  exited successfully. Ruff, TypeScript, ESLint, Prettier and the frontend
+  production build passed. See [testing](TESTING.md#delivery-address-lookup).
+
+<details>
+<summary>Files and local verification for this correction</summary>
+
+New files
+
+- `backend/app/services/address_lookup.py` selects the delivery city, bounds
+  the Photon response and filters nearby features.
+- `frontend/src/features/profile/useDeliveryPin.ts` handles GPS, map pins and
+  cancellation of superseded lookups.
+- `frontend/src/features/profile/address.ts` identifies legacy labels.
+
+Modified files
+
+- Backend under `backend/app/` — `api/routes/profile.py`, `schemas/profile.py`,
+  `core/config.py`, `core/logging.py`, `core/rate_limit.py`.
+- Frontend under `frontend/src/` — `api/profile.ts`, `pages/AddressPage.tsx`,
+  `pages/ProfilePage.tsx`.
+- Tests — `backend/tests/integration/test_profile_api.py`,
+  `frontend/tests/pages/accounts.test.tsx`, `frontend/e2e/accounts.spec.ts`.
+- Configuration and documentation — `.env.example`, `README.md`,
+  `docs/API_CONTRACT.md`, `docs/PROGRESS.md`, `docs/TESTING.md`.
+
+No dependencies were added for the correction. In addition to the PowerShell
+commands in the testing guide, checks included `ruff check`, `ruff format
+--check`, `npx prettier --check` on affected source files and `git diff --check`.
+The local development worker stalled during reload. After recycling the worker,
+`/ready` reported a healthy database, OpenAPI listed the route and a request
+without a token returned 401. There was no deployment.
+
+Suggested commit — `Resolve map and GPS pins into editable delivery addresses`.
+
+</details>
+
+## Phase 11 completion update (25 December 2026)
+
+- **11.1–11.2 Preference memory and recommendations.** The API derives frequent
+  dishes and cuisines from only the signed-in user's non-cancelled orders.
+  Memory can be disabled or cleared. Suggestions re-run current catalogue
+  safety, delivery city, budget, opening hours and availability checks; the
+  reason is shown with each item. Past orders grant no ordering permission.
+- **11.3 Live tracking.** Order status streams use bearer authentication,
+  ownership checks, expiring/revoked-token checks on each poll, timeline-length
+  event IDs, and reconnect cursors. The order page timeline and Genie chat card
+  update from SSE. Added `Last-Event-ID` to explicit CORS headers after browser
+  testing found the preflight failure. SSE now uses the application's clock
+  dependency, so simulated and test clocks advance the same lifecycle.
+- **11.4 Hinglish.** The existing Groq agent detects Hindi/Hinglish for fixed
+  messages and directs its configured model to answer in the user's language.
+  Its normal MCP tools and confirmation steps remain unchanged. Unit and
+  conversation tests cover English, Hindi and Hinglish with the deterministic
+  test model; a new live Groq multilingual run was not performed in this phase.
+- **11.5–11.6 Voice.** Browser recognition supports English and Hindi selection
+  where available, puts recognized text in the editable composer, and keeps
+  text input usable after permission/start errors. Speech synthesis offers
+  play, pause and stop and filters credential/tool-trace text. Browser/device
+  voice availability still varies; tests use browser API stubs.
+- **11.7 Group ordering.** New tables store groups, members and contributions.
+  Invite tokens are random, hashed at rest and expire after one hour. Membership
+  gates access; each contribution is checked against its participant and owner
+  profiles, current availability, and the group budget. Only the owner can
+  prepare and confirm checkout through the ordinary preview/approval path.
+- **11.8–11.9 Context suggestions.** Meal-time selection uses Asia/Kolkata.
+  Optional Open-Meteo lookup uses only the signed-in user's delivery-address
+  coordinates, validates response freshness/ranges and reports unavailable data
+  without inventing weather. `WEATHER_PROVIDER=disabled` turns it off. Tests
+  cover mock success and provider failure; a live network response was not
+  verified here.
+- **11.10 Homepage discovery.** The hero thali has a larger mixed-food photo
+  in the center and up to eight smaller photo plates around it, one per cuisine
+  available in the signed-in user's city. Each outer plate links to that
+  cuisine. The Desserts plate shows assorted Indian sweets. The homepage now
+  has live restaurant and dish pick cards: restaurant photos open the menu, and
+  dish cards open that menu filtered to the selected item. Personal and
+  time-based recommendations follow below for signed-in users. Image credits
+  identify the generated illustrations; no dependency was added.
+- README and ARCHITECTURE describe the Phase 11 extras and their limits.
+
+### Verified results (commands actually run)
+
+| Check                                                                                  | Result                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full backend suite (SQLite)                                                            | **1,900 passed, 0 failed** in 667.90 seconds. Pytest reported one cache warning because it could not write under `backend/.pytest_cache`; the test run itself completed successfully.                |
+| Backend Ruff                                                                           | **All checks passed.**                                                                                                                                                                               |
+| Frontend Vitest (single worker)                                                        | **128 passed, 0 failed** (16 files).                                                                                                                                                                 |
+| Homepage discovery and selected-item menu tests                                        | **17 passed, 0 failed.**                                                                                                                                                                             |
+| Frontend format, typecheck, lint and production build                                  | **All passed.**                                                                                                                                                                                      |
+| Playwright full run                                                                    | Started all 40 desktop and phone cases. The phone Genie cases passed; two desktop Genie cases failed on the first attempt. The runner stalled before printing its final summary and was interrupted. |
+| Playwright focused rerun                                                               | The two desktop Genie cases both passed (**2/2**). The runner again stalled after reporting both passes, so no clean overall Playwright exit code is available.                                      |
+| Root `dishes.json`                                                                     | **3,000 records**; compared all source fields with the canonical processed dish records. **0 mismatches** (allergen order ignored because it is semantically a set).                                 |
+| Existing local SQLite database after the user reported `no such table: group_sessions` | Upgraded from `a41c0f6b72de` to `d7f2e84aab11`; all three group tables exist, `/ready` returned 200, `alembic check` found no new operations, and group integration tests passed **4/4**.            |
+
+PostgreSQL, live Groq Hindi/Hinglish, physical microphone/speech devices, live
+Open-Meteo, and deployed behavior were not verified in this phase. Playwright
+needs a clean full-run shutdown before its suite can be reported as passing.
 
 ## Phase 10 completion update (25 December 2026)
 
@@ -47,6 +260,7 @@ Nothing is running in the background. Left to do in Phase 10, in this order:
 
    Do not change `app/` or `evaluation/` while it runs, and do not use the chat: it
    takes from the same quota.
+
 3. Read the conversations, correct real mistakes, run the affected intents again under
    a new name. Keep every folder in `evals/results/`.
 4. `scripts\run_attacks.py` with the same options (six attack messages, real model).
@@ -62,22 +276,22 @@ branch `phase-10-evaluation`, not pushed. Merge it into `main` when Phase 10 is 
 
 ## Phase plan
 
-| # | Phase | Covers | Status |
-|---|---|---|---|
-| 0 | Project setup: instructions and documentation skeleton | — | ✅ |
-| 1 | Foundation: monorepo, FastAPI app, settings, logging, errors, CORS, DB sessions, Alembic, health/ready, React app, lint, tests, Docker, CI | groundwork | ✅ |
-| 2 | Dataset: safe fetch, validation, canonical normalisation, manifest, safety vocabulary | M2, M5, M6 groundwork | ✅ |
-| 3 | Database: all 15 tables, constraints, immutability triggers, migration, idempotent catalogue seed | M1–M5 groundwork | ✅ |
-| 4 | Accounts: signup, login, logout, JWT tokens, profile, address, diet, allergens, default budget, per-user isolation, rate limits, `POST /api/eval/token` | M1, M3 (eval token), M5 | ✅ |
-| 5 | Catalogue: restaurant and dish search, filters, menus, distance-based ETA, opening hours (Asia/Kolkata), profile-safe search | M2, M5 | ✅ |
-| 6A | Cart: endpoints, guards (diet, Jain, allergens, quantity, city, closed, budget), pricing, idempotency, confirmation invalidation; audit and fixes | M2, M5 | ✅ |
-| 6B | Orders: preview and confirmation ids, place order (re-checking every rule), ₹2,000 second confirmation, budget authorization, lifecycle, tracking, cancellation | M2, M3 groundwork, M5 | ✅ |
-| 7 | MCP server at `/mcp`: eight tools, bearer auth (the Phase 4 tokens), confirmation IDs, ₹2,000 extra confirmation | M3, M5 | ✅ |
-| 8 | Ordering agent (Groq, D-062): manual tool calling through the MCP tools, multi-turn editing, clarifying questions, SSE streaming, tool traces, prompt-injection tests | M4, M5 | ✅ |
-| 9 | Frontend features: auth, profile, browse, cart, chat agent, live order tracking, Playwright | M1–M4 UI | ✅ |
-| 10 | Evaluation with the official intents, security and reliability tests, corrections, README | M4–M6 | ✅ locally; live deployment unverified |
-| 11 | Good-to-have and bonus features, time permitting | extras | ⬜ |
-| 12 | Deployment (only with explicit approval), final docs | delivery | ⬜ |
+| #   | Phase                                                                                                                                                                 | Covers                  | Status                                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------- |
+| 0   | Project setup: instructions and documentation skeleton                                                                                                                | —                       | ✅                                                  |
+| 1   | Foundation: monorepo, FastAPI app, settings, logging, errors, CORS, DB sessions, Alembic, health/ready, React app, lint, tests, Docker, CI                            | groundwork              | ✅                                                  |
+| 2   | Dataset: safe fetch, validation, canonical normalisation, manifest, safety vocabulary                                                                                 | M2, M5, M6 groundwork   | ✅                                                  |
+| 3   | Database: all 15 tables, constraints, immutability triggers, migration, idempotent catalogue seed                                                                     | M1–M5 groundwork        | ✅                                                  |
+| 4   | Accounts: signup, login, logout, JWT tokens, profile, address, diet, allergens, default budget, per-user isolation, rate limits, `POST /api/eval/token`               | M1, M3 (eval token), M5 | ✅                                                  |
+| 5   | Catalogue: restaurant and dish search, filters, menus, distance-based ETA, opening hours (Asia/Kolkata), profile-safe search                                          | M2, M5                  | ✅                                                  |
+| 6A  | Cart: endpoints, guards (diet, Jain, allergens, quantity, city, closed, budget), pricing, idempotency, confirmation invalidation; audit and fixes                     | M2, M5                  | ✅                                                  |
+| 6B  | Orders: preview and confirmation ids, place order (re-checking every rule), ₹2,000 second confirmation, budget authorization, lifecycle, tracking, cancellation       | M2, M3 groundwork, M5   | ✅                                                  |
+| 7   | MCP server at `/mcp`: eight tools, bearer auth (the Phase 4 tokens), confirmation IDs, ₹2,000 extra confirmation                                                      | M3, M5                  | ✅                                                  |
+| 8   | Ordering agent (Groq, D-062): manual tool calling through the MCP tools, multi-turn editing, clarifying questions, SSE streaming, tool traces, prompt-injection tests | M4, M5                  | ✅                                                  |
+| 9   | Frontend features: auth, profile, browse, cart, chat agent, live order tracking, Playwright                                                                           | M1–M4 UI                | ✅                                                  |
+| 10  | Evaluation with the official intents, security and reliability tests, corrections, README                                                                             | M4–M6                   | ✅ locally; live deployment unverified              |
+| 11  | Good-to-have and bonus features, time permitting                                                                                                                      | extras                  | ✅ local; live providers/device coverage unverified |
+| 12  | Deployment (only with explicit approval), final docs                                                                                                                  | delivery                | ⬜                                                  |
 
 On 2026-12-22 the user made Phase 2 the dataset phase (D-019) and then
 Phase 3 the database phase (D-020), so accounts and every later phase moved
@@ -127,15 +341,15 @@ run over all 40 has not started yet.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Full backend suite, SQLite, `REQUIRE_DATASET=1` | **1,887 passed, 0 failed, 0 skipped** (1,709 + 178 new) |
-| Full backend suite, PostgreSQL 16.9 (throwaway) | **1,887 passed, 0 failed, 0 skipped** |
-| After one more small change (measured waits): `test_agent_llm.py` | 39 passed, 1 of them new |
-| Vitest | **121 passed, 0 failed** |
-| Playwright, desktop and phone | **38 passed, 0 failed**, 2 skipped on purpose |
-| ESLint, Prettier, `tsc`, build, `ruff` | clean |
-| `scripts/mcp_smoke.py`, live, official dataset | all 14 checks passed |
+| Check                                                             | Result                                                  |
+| ----------------------------------------------------------------- | ------------------------------------------------------- |
+| Full backend suite, SQLite, `REQUIRE_DATASET=1`                   | **1,887 passed, 0 failed, 0 skipped** (1,709 + 178 new) |
+| Full backend suite, PostgreSQL 16.9 (throwaway)                   | **1,887 passed, 0 failed, 0 skipped**                   |
+| After one more small change (measured waits): `test_agent_llm.py` | 39 passed, 1 of them new                                |
+| Vitest                                                            | **121 passed, 0 failed**                                |
+| Playwright, desktop and phone                                     | **38 passed, 0 failed**, 2 skipped on purpose           |
+| ESLint, Prettier, `tsc`, build, `ruff`                            | clean                                                   |
+| `scripts/mcp_smoke.py`, live, official dataset                    | all 14 checks passed                                    |
 
 ### Not verified
 
@@ -198,17 +412,17 @@ run over all 40 has not started yet.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Full backend suite, SQLite, `REQUIRE_DATASET=1` | **1,709 passed, 0 failed, 0 skipped** (1,698 + 11 new), in 9 parts |
-| Full backend suite, PostgreSQL 16.9 (throwaway) | **1,709 passed, 0 failed, 0 skipped**, in 9 parts |
-| Vitest | **116 passed, 0 failed** |
-| Playwright, desktop and phone, production build | desktop **18 passed**; phone **16 passed**, 2 skipped on purpose (they do not depend on the phone) |
-| Frontend half of `scripts\check.ps1` in Windows PowerShell 5.1, with its new browser step | passed (116 Vitest, 34 Playwright) |
-| `tsc`, ESLint, Prettier, `ruff check`, `ruff format --check` | clean |
-| Production build | OK; largest files 318 kB (React) and 144 kB |
-| A temporary script clicked every visible button and link, also in menus and dialogs, on desktop and phone (about 560 clicks) | one did nothing (the empty search, fixed) |
-| **Real Groq model through the page:** a Hinglish search with a limit, "pehla wala do kar do", a suggestion, the order card, one simulated order placed | worked; replies took 5 to 84 s, mostly waiting for the free plan's limit per minute |
+| Check                                                                                                                                                  | Result                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Full backend suite, SQLite, `REQUIRE_DATASET=1`                                                                                                        | **1,709 passed, 0 failed, 0 skipped** (1,698 + 11 new), in 9 parts                                 |
+| Full backend suite, PostgreSQL 16.9 (throwaway)                                                                                                        | **1,709 passed, 0 failed, 0 skipped**, in 9 parts                                                  |
+| Vitest                                                                                                                                                 | **116 passed, 0 failed**                                                                           |
+| Playwright, desktop and phone, production build                                                                                                        | desktop **18 passed**; phone **16 passed**, 2 skipped on purpose (they do not depend on the phone) |
+| Frontend half of `scripts\check.ps1` in Windows PowerShell 5.1, with its new browser step                                                              | passed (116 Vitest, 34 Playwright)                                                                 |
+| `tsc`, ESLint, Prettier, `ruff check`, `ruff format --check`                                                                                           | clean                                                                                              |
+| Production build                                                                                                                                       | OK; largest files 318 kB (React) and 144 kB                                                        |
+| A temporary script clicked every visible button and link, also in menus and dialogs, on desktop and phone (about 560 clicks)                           | one did nothing (the empty search, fixed)                                                          |
+| **Real Groq model through the page:** a Hinglish search with a limit, "pehla wala do kar do", a suggestion, the order card, one simulated order placed | worked; replies took 5 to 84 s, mostly waiting for the free plan's limit per minute                |
 
 ### Not verified
 
@@ -244,12 +458,12 @@ Google refused the free tier for the user's project, so the user chose Groq
   garbled tool calls repeated up to 8 times; token usage counted twice;
   requests too big for the free plan.
 
-| Check | Result |
-|---|---|
-| Full suite, SQLite and PostgreSQL 16.9, final | **1,698 passed, 0 failed** on each (170 agent tests) |
-| `agent_chat.py --check`, Qwen, before the last fixes | all but one check passed; the failure (invented order status) was then fixed |
-| Shorter live conversations after the fixes (Hinglish order, tracking in English and Hindi, cart) | worked as intended |
-| `agent_chat.py --check` in full after the last fixes | **not run again**, to save the daily quota |
+| Check                                                                                            | Result                                                                       |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Full suite, SQLite and PostgreSQL 16.9, final                                                    | **1,698 passed, 0 failed** on each (170 agent tests)                         |
+| `agent_chat.py --check`, Qwen, before the last fixes                                             | all but one check passed; the failure (invented order status) was then fixed |
+| Shorter live conversations after the fixes (Hinglish order, tracking in English and Hindi, cart) | worked as intended                                                           |
+| `agent_chat.py --check` in full after the last fixes                                             | **not run again**, to save the daily quota                                   |
 
 **Limits:** replies took 2 to 98 s before the requests were made smaller, and
 up to about 60 s after it, because the free plan allows 8,000 tokens a
@@ -284,14 +498,14 @@ in `gemini_agent_backup.zip` (local only, ignored by Git).
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Full suite, SQLite, `REQUIRE_DATASET=1` | **1,685 passed, 0 failed, 0 skipped** (1,528 + 157 new) |
-| Full suite, PostgreSQL 16.9 (throwaway) | **1,685 passed, 0 failed, 0 skipped** |
-| Agent tests again after a last small change (TLS context loaded once) | SQLite: 92 passed; PostgreSQL: 92 passed |
-| Migration up / check / down / up on both databases | OK, no new operations |
-| Live server without a key | `503 agent_not_configured`; confirmation endpoint streams |
-| `ruff check`, `ruff format --check` | clean (186 files) |
+| Check                                                                 | Result                                                    |
+| --------------------------------------------------------------------- | --------------------------------------------------------- |
+| Full suite, SQLite, `REQUIRE_DATASET=1`                               | **1,685 passed, 0 failed, 0 skipped** (1,528 + 157 new)   |
+| Full suite, PostgreSQL 16.9 (throwaway)                               | **1,685 passed, 0 failed, 0 skipped**                     |
+| Agent tests again after a last small change (TLS context loaded once) | SQLite: 92 passed; PostgreSQL: 92 passed                  |
+| Migration up / check / down / up on both databases                    | OK, no new operations                                     |
+| Live server without a key                                             | `503 agent_not_configured`; confirmation endpoint streams |
+| `ruff check`, `ruff format --check`                                   | clean (186 files)                                         |
 
 ### Not verified
 
@@ -341,15 +555,15 @@ services. No agent code was written; no schema change; no new dependency.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Baseline before changes (SQLite) | 1,436 passed |
-| Full suite, SQLite, `REQUIRE_DATASET=1`, final | **1,528 passed, 0 failed, 0 skipped** (1,436 + 92 new) |
-| Full suite, PostgreSQL 16.9 (throwaway), final | **1,528 passed, 0 failed, 0 skipped** |
-| Protocol level: real HTTP to a live server, official MCP client plus hand-made requests | 90 of the new tests; both protocol generations |
-| `mcp_smoke.py`, live server, official dataset | all 14 checks passed |
-| MCP Inspector 2.13.0 command line, incl. the documented PowerShell | works |
-| `ruff check`, `ruff format --check` | clean (166 files) |
+| Check                                                                                   | Result                                                 |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Baseline before changes (SQLite)                                                        | 1,436 passed                                           |
+| Full suite, SQLite, `REQUIRE_DATASET=1`, final                                          | **1,528 passed, 0 failed, 0 skipped** (1,436 + 92 new) |
+| Full suite, PostgreSQL 16.9 (throwaway), final                                          | **1,528 passed, 0 failed, 0 skipped**                  |
+| Protocol level: real HTTP to a live server, official MCP client plus hand-made requests | 90 of the new tests; both protocol generations         |
+| `mcp_smoke.py`, live server, official dataset                                           | all 14 checks passed                                   |
+| MCP Inspector 2.13.0 command line, incl. the documented PowerShell                      | works                                                  |
+| `ruff check`, `ruff format --check`                                                     | clean (166 files)                                      |
 
 ### Not verified
 
@@ -380,7 +594,7 @@ payment, no real purchase.
 ### Done
 
 - **`ACCEPTED` status** (`placed → accepted → preparing → out_for_delivery
-  → delivered`; `cancelled` separate and terminal). Migration
+→ delivered`; `cancelled` separate and terminal). Migration
   `629ce2d60047`:
   - replaces the two status CHECKs, adds UNIQUE `(order_id, status)`, the
     budget-authorization columns on `carts`, and `max_total_paise` +
@@ -410,7 +624,7 @@ payment, no real purchase.
     user's reference is `404`, like an unknown one.
 - **Official intent 5 (D-053, resolves D-051 B):** the default budget stays
   hard and a quantity never raises it. `PUT /api/cart/budget-authorization
-  {"max_total": …}` explicitly allows **this cart** a different payable
+{"max_total": …}` explicitly allows **this cart** a different payable
   total; it expires (`BUDGET_AUTHORIZATION_TTL_SECONDS`, 1,800 s), ends on
   clear, revoke or checkout, counts as a cart change (invalidates
   previews), and never raises a preview's `max_total` (D-054, resolves
@@ -442,17 +656,17 @@ payment, no real purchase.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| `pytest --cov`, SQLite, `REQUIRE_DATASET=1`, final | **1,436 passed, 0 failed, 0 skipped** (1,295 + 141 new); coverage 98%, `order_service` 98% |
-| `pytest`, **PostgreSQL 16.9** (local throwaway cluster), `REQUIRE_DATASET=1`, final | **1,436 passed, 0 failed, 0 skipped** |
-| Full suite under the strictly-increasing clock, SQLite / PostgreSQL | 1,436 passed on both (before the fixture fix: 1 failed on both, see above) |
-| Concurrency (8 threads, SQLite and PostgreSQL) | one confirmation → exactly one order; one key → one order; checkout vs cart change never orders unpreviewed food; each status stored once |
-| Migration schema diff (6A head → `629ce2d60047` → back), SQLite and PostgreSQL | 6 triggers and 23 FKs identical; CHECKs 81 → 86; downgrade restores the 6A schema exactly; downgrade refused while `accepted` rows exist |
-| `alembic upgrade head` → `check` → `downgrade base` → `upgrade head` → seed ×2 (scratch SQLite and PostgreSQL) | OK at `629ce2d60047` (4 steps down, 4 up); no new operations; 1st seed 120 / 3,000 / 3,133, 2nd "nothing changed" |
-| `ruff check .`, `ruff format --check .` | clean (157 files) |
-| Official-data tests, dataset hidden | 36 skipped; `REQUIRE_DATASET=1` fails all 4 files at collection |
-| Live server (scratch DB, port 8001) + documented PowerShell | works as documented, incl. intent-5-style high value: `budget_exceeded` → authorize → `high_value_pending` → one approval refused → second approval → placed (values in `API_CONTRACT.md`) |
+| Check                                                                                                          | Result                                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pytest --cov`, SQLite, `REQUIRE_DATASET=1`, final                                                             | **1,436 passed, 0 failed, 0 skipped** (1,295 + 141 new); coverage 98%, `order_service` 98%                                                                                                 |
+| `pytest`, **PostgreSQL 16.9** (local throwaway cluster), `REQUIRE_DATASET=1`, final                            | **1,436 passed, 0 failed, 0 skipped**                                                                                                                                                      |
+| Full suite under the strictly-increasing clock, SQLite / PostgreSQL                                            | 1,436 passed on both (before the fixture fix: 1 failed on both, see above)                                                                                                                 |
+| Concurrency (8 threads, SQLite and PostgreSQL)                                                                 | one confirmation → exactly one order; one key → one order; checkout vs cart change never orders unpreviewed food; each status stored once                                                  |
+| Migration schema diff (6A head → `629ce2d60047` → back), SQLite and PostgreSQL                                 | 6 triggers and 23 FKs identical; CHECKs 81 → 86; downgrade restores the 6A schema exactly; downgrade refused while `accepted` rows exist                                                   |
+| `alembic upgrade head` → `check` → `downgrade base` → `upgrade head` → seed ×2 (scratch SQLite and PostgreSQL) | OK at `629ce2d60047` (4 steps down, 4 up); no new operations; 1st seed 120 / 3,000 / 3,133, 2nd "nothing changed"                                                                          |
+| `ruff check .`, `ruff format --check .`                                                                        | clean (157 files)                                                                                                                                                                          |
+| Official-data tests, dataset hidden                                                                            | 36 skipped; `REQUIRE_DATASET=1` fails all 4 files at collection                                                                                                                            |
+| Live server (scratch DB, port 8001) + documented PowerShell                                                    | works as documented, incl. intent-5-style high value: `budget_exceeded` → authorize → `high_value_pending` → one approval refused → second approval → placed (values in `API_CONTRACT.md`) |
 
 ### Not verified
 
@@ -541,29 +755,29 @@ code was written.
 Measured on the official data, through the real cart (new
 `test_official_intent_policies.py`, 7 tests). Nothing was relaxed.
 
-| | Finding |
-|---|---|
-| A | Opening hours on: **0 of 40** intents can order 02:00–10:00 IST; 21 of 40 (Bengaluru, Delhi, Pune) 23:00–02:00; all 40 from 10:00 to 23:00 |
-| B | Intent 5 (₹400 budget, 10 portions, expects the ₹2,000 second confirmation): the hard budget refuses first; even the cheapest safe Pune dish ×10 is over ₹400; no veg biryani in Pune |
-| C | Text budgets ("under 300") have no code-level cap: 39 of 40 intents have `budget: null` |
-| D | Payable total (GST + ≥ ₹25 delivery) vs `max_total`: intent 20 has 21 dishes by food price, **0** by payable total; 13: 86 → 13; 27: 109 → 27 |
-| E | `add_to_cart("D0001")` with the sample eval token (Gurugram → Delhi): `outside_delivery_city` |
-| F | Search caps the dish price at the budget; the cart caps the payable total |
+|     | Finding                                                                                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A   | Opening hours on: **0 of 40** intents can order 02:00–10:00 IST; 21 of 40 (Bengaluru, Delhi, Pune) 23:00–02:00; all 40 from 10:00 to 23:00                                            |
+| B   | Intent 5 (₹400 budget, 10 portions, expects the ₹2,000 second confirmation): the hard budget refuses first; even the cheapest safe Pune dish ×10 is over ₹400; no veg biryani in Pune |
+| C   | Text budgets ("under 300") have no code-level cap: 39 of 40 intents have `budget: null`                                                                                               |
+| D   | Payable total (GST + ≥ ₹25 delivery) vs `max_total`: intent 20 has 21 dishes by food price, **0** by payable total; 13: 86 → 13; 27: 109 → 27                                         |
+| E   | `add_to_cart("D0001")` with the sample eval token (Gurugram → Delhi): `outside_delivery_city`                                                                                         |
+| F   | Search caps the dish price at the budget; the cart caps the payable total                                                                                                             |
 
 Recommendations are in D-051.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Baseline before changes (SQLite, dataset present) | 1,252 passed, **1 failed** (migration); the cart-state failure reproduced only with a strictly-increasing clock |
-| `pytest --cov`, SQLite, `REQUIRE_DATASET=1`, final | **1,295 passed, 0 failed, 0 skipped** (1,253 + 42 new); coverage 98% |
-| `pytest`, **PostgreSQL 16.9** (local throwaway cluster), `REQUIRE_DATASET=1`, final | **1,295 passed, 0 failed, 0 skipped** |
-| Full suite under the strictly-increasing clock, SQLite and PostgreSQL | 1,295 passed on both |
-| `ruff check`, `ruff format --check` | clean (146 files) |
-| `alembic upgrade head` → `check` → `downgrade base` → `upgrade head` → seed ×2 (scratch SQLite and PostgreSQL) | OK at `c4d7d33d632a`; no new operations; 2nd seed changes nothing |
-| Each new regression test with its fix switched off | fails (the exact CHECK), passes with the fix |
-| Live server (scratch DB, port 8001) + documented PowerShell | works; at 02:00 IST every add is `restaurant_closed` (finding A, live) |
+| Check                                                                                                          | Result                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Baseline before changes (SQLite, dataset present)                                                              | 1,252 passed, **1 failed** (migration); the cart-state failure reproduced only with a strictly-increasing clock |
+| `pytest --cov`, SQLite, `REQUIRE_DATASET=1`, final                                                             | **1,295 passed, 0 failed, 0 skipped** (1,253 + 42 new); coverage 98%                                            |
+| `pytest`, **PostgreSQL 16.9** (local throwaway cluster), `REQUIRE_DATASET=1`, final                            | **1,295 passed, 0 failed, 0 skipped**                                                                           |
+| Full suite under the strictly-increasing clock, SQLite and PostgreSQL                                          | 1,295 passed on both                                                                                            |
+| `ruff check`, `ruff format --check`                                                                            | clean (146 files)                                                                                               |
+| `alembic upgrade head` → `check` → `downgrade base` → `upgrade head` → seed ×2 (scratch SQLite and PostgreSQL) | OK at `c4d7d33d632a`; no new operations; 2nd seed changes nothing                                               |
+| Each new regression test with its fix switched off                                                             | fails (the exact CHECK), passes with the fix                                                                    |
+| Live server (scratch DB, port 8001) + documented PowerShell                                                    | works; at 02:00 IST every add is `restaurant_closed` (finding A, live)                                          |
 
 ### Not verified
 
@@ -606,17 +820,19 @@ Recommendations are in D-051.
   - restaurant availability (`include_closed`), dish availability
     (`include_unavailable`);
   - sorting and stable pagination (`next_offset`).
-  
+
   Every filter applies to **the same dish** (D-038).
+
 - **Profile + request (D-041):** the request can only make the rules
   stricter:
   - diet: the strictest;
   - allergens: the union; untracked ones block everything (P12);
   - price: the lower of the request and the budget;
   - city and delivery location: from the profile.
-  
+
   Loosening attempts are reported in `notes`; `applied_filters` shows every
   rule's source.
+
 - **ETA engine (D-039, `app/domain/eta.py`):**
   - Haversine distance;
   - travel at `DELIVERY_SPEED_KMH` (20 km/h straight-line), rounded up to
@@ -624,8 +840,9 @@ Recommendations are in D-051.
   - dish ETA = `prep_minutes` + travel;
   - cart ETA = slowest line, with portions of one dish cooked in batches of
     `ETA_PORTIONS_PER_BATCH` (4).
-  
+
   Coordinates are validated: range, NaN, ∞, booleans.
+
 - **Opening hours (D-040, `app/domain/opening_hours.py`):**
   - Asia/Kolkata, via IANA data (`tzdata==2026.6` pinned);
   - overnight 18:00–02:00 handled;
@@ -634,7 +851,7 @@ Recommendations are in D-051.
   - `ENFORCE_OPENING_HOURS` (default `true`).
 - **Untrusted text (D-042):** the raw description is never returned; only
   `listing_text {description: safe_description, trust:
-  "untrusted_restaurant_text", suspicious_content_removed}`.
+"untrusted_restaurant_text", suspicious_content_removed}`.
 - **Direct lookups work across cities** (`get_menu("R001")` for anyone),
   marked `in_your_city: false` with no ETA.
 - **Built for the next phase and tested now:** `cart_eta_minutes`;
@@ -657,16 +874,16 @@ Recommendations are in D-051.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| `scripts\check.ps1` (SQLite), final | **1,041 backend passed, 0 failed** (733 old + 308 new); 14 frontend passed; all clean |
-| Backend tests on **PostgreSQL 16.2** (local), `REQUIRE_DATASET=1`, final | **1,041 passed, 0 failed, 0 skipped** |
-| `pytest --cov` | 98% overall; `catalog_service` 99%; ETA, hours and filter modules 100% |
-| Official catalogue vs an independent oracle, all 40 intent profiles | Identical result sets |
-| Intent 1 (Bengaluru, veg, no peanut, ≤ ₹300, ≤ 30 min, spice ≥ 3) | 6 dishes at 13:30 IST; 0 at 23:30 IST |
-| Late night (23:30 IST) | Exactly the 12 overnight restaurants accept orders |
-| `alembic check` on dev SQLite | No new operations (head `82750b543ae4`) |
-| Live server: curl and the documented PowerShell examples | All work; smoke-test eval user deleted (dev DB: 0 users, 120 / 3,000) |
+| Check                                                                    | Result                                                                                |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `scripts\check.ps1` (SQLite), final                                      | **1,041 backend passed, 0 failed** (733 old + 308 new); 14 frontend passed; all clean |
+| Backend tests on **PostgreSQL 16.2** (local), `REQUIRE_DATASET=1`, final | **1,041 passed, 0 failed, 0 skipped**                                                 |
+| `pytest --cov`                                                           | 98% overall; `catalog_service` 99%; ETA, hours and filter modules 100%                |
+| Official catalogue vs an independent oracle, all 40 intent profiles      | Identical result sets                                                                 |
+| Intent 1 (Bengaluru, veg, no peanut, ≤ ₹300, ≤ 30 min, spice ≥ 3)        | 6 dishes at 13:30 IST; 0 at 23:30 IST                                                 |
+| Late night (23:30 IST)                                                   | Exactly the 12 overnight restaurants accept orders                                    |
+| `alembic check` on dev SQLite                                            | No new operations (head `82750b543ae4`)                                               |
+| Live server: curl and the documented PowerShell examples                 | All work; smoke-test eval user deleted (dev DB: 0 users, 120 / 3,000)                 |
 
 ### Not verified
 
@@ -762,16 +979,16 @@ Recommendations are in D-051.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Phase 3 suite after the Phase 4 code, before new tests | 448 passed (no regressions) |
-| `scripts\check.ps1` (ruff, dataset validation, pytest on SQLite, eslint, prettier, tsc, vitest, build) | **733 backend passed, 0 failed** (448 old + 285 new); 14 frontend passed; all clean |
-| `pytest --cov` (SQLite) | 98% line coverage (run at 719 tests; 14 tests added afterwards for uncovered paths) |
-| Backend tests on **PostgreSQL 16.2** (local), `REQUIRE_DATASET=1` | **733 passed, 0 failed** (run twice; the second after the last code change) |
-| All 40 official intent profiles through the eval service | accepted; each location equals `cities.json`'s reference point |
-| `alembic upgrade head` + `alembic check`, dev SQLite (backed up first) and PostgreSQL | OK; dev catalogue intact (120 / 3,000 / 3,133) |
-| Migration down/up with data | rows kept; the same test with the fix off fails with `(0, 0, 0)`, as it should |
-| Live server, curl and the documented PowerShell examples | eval token → profile (Delhi 28.62248, 77.21457); 422 on bad city/budget; register; 409 duplicate; login; `/me`; `PATCH`; logout; old token → 401 with `WWW-Authenticate` |
+| Check                                                                                                  | Result                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Phase 3 suite after the Phase 4 code, before new tests                                                 | 448 passed (no regressions)                                                                                                                                              |
+| `scripts\check.ps1` (ruff, dataset validation, pytest on SQLite, eslint, prettier, tsc, vitest, build) | **733 backend passed, 0 failed** (448 old + 285 new); 14 frontend passed; all clean                                                                                      |
+| `pytest --cov` (SQLite)                                                                                | 98% line coverage (run at 719 tests; 14 tests added afterwards for uncovered paths)                                                                                      |
+| Backend tests on **PostgreSQL 16.2** (local), `REQUIRE_DATASET=1`                                      | **733 passed, 0 failed** (run twice; the second after the last code change)                                                                                              |
+| All 40 official intent profiles through the eval service                                               | accepted; each location equals `cities.json`'s reference point                                                                                                           |
+| `alembic upgrade head` + `alembic check`, dev SQLite (backed up first) and PostgreSQL                  | OK; dev catalogue intact (120 / 3,000 / 3,133)                                                                                                                           |
+| Migration down/up with data                                                                            | rows kept; the same test with the fix off fails with `(0, 0, 0)`, as it should                                                                                           |
+| Live server, curl and the documented PowerShell examples                                               | eval token → profile (Delhi 28.62248, 77.21457); 422 on bad city/budget; register; 409 duplicate; login; `/me`; `PATCH`; logout; old token → 401 with `WWW-Authenticate` |
 
 ### Not verified
 
@@ -854,17 +1071,17 @@ Recommendations are in D-051.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Backend tests, SQLite (`scripts\check.ps1`, `pytest --cov`) | **448 passed, 0 failed** (314 old + 134 new), 98% line coverage |
-| Backend tests, **PostgreSQL 16.2** (local), `REQUIRE_DATASET=1` | **448 passed, 0 failed** |
-| Frontend (`check.ps1`: eslint, prettier, tsc, vitest, build) | 14 passed; all clean |
-| `ruff check` + `ruff format --check` | clean |
-| Migration upgrade → check → downgrade → upgrade, SQLite and PostgreSQL | OK; same 15 tables, 75 CHECKs, 22 FKs, 6 triggers on both |
-| Seed on dev SQLite, scratch SQLite and PostgreSQL | 1st run: 120 restaurants, 3,000 dishes, 3,133 allergen rows inserted. 2nd run: 0 inserted, 0 updated |
-| Dev database (`backend/twiggy_dev.db`) | Was empty; now migrated and seeded (D0001 = Mysore Masala Dosa, 34,300 paise) |
-| Official-data tests with the dataset hidden | 21 skipped; `REQUIRE_DATASET=1` fails, as designed |
-| `manifest.json` regenerated | Only the two source-gap texts changed; data checksums identical |
+| Check                                                                  | Result                                                                                               |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Backend tests, SQLite (`scripts\check.ps1`, `pytest --cov`)            | **448 passed, 0 failed** (314 old + 134 new), 98% line coverage                                      |
+| Backend tests, **PostgreSQL 16.2** (local), `REQUIRE_DATASET=1`        | **448 passed, 0 failed**                                                                             |
+| Frontend (`check.ps1`: eslint, prettier, tsc, vitest, build)           | 14 passed; all clean                                                                                 |
+| `ruff check` + `ruff format --check`                                   | clean                                                                                                |
+| Migration upgrade → check → downgrade → upgrade, SQLite and PostgreSQL | OK; same 15 tables, 75 CHECKs, 22 FKs, 6 triggers on both                                            |
+| Seed on dev SQLite, scratch SQLite and PostgreSQL                      | 1st run: 120 restaurants, 3,000 dishes, 3,133 allergen rows inserted. 2nd run: 0 inserted, 0 updated |
+| Dev database (`backend/twiggy_dev.db`)                                 | Was empty; now migrated and seeded (D0001 = Mysore Masala Dosa, 34,300 paise)                        |
+| Official-data tests with the dataset hidden                            | 21 skipped; `REQUIRE_DATASET=1` fails, as designed                                                   |
+| `manifest.json` regenerated                                            | Only the two source-gap texts changed; data checksums identical                                      |
 
 ### Not verified
 
@@ -928,6 +1145,7 @@ Recommendations are in D-051.
   - `docs/EVALUATION.md` inputs.
 
   Phase numbers in older docs were shifted to match the new plan.
+
 - **CI:** the backend job caches, fetches, validates and prepares the dataset,
   checks that the committed manifest matches, and runs the tests with
   `REQUIRE_DATASET=1`. `scripts\check.ps1` validates the dataset when it is
@@ -935,12 +1153,12 @@ Recommendations are in D-051.
 
 ### Measured facts (actual, not assumed)
 
-| | Expected | Actual |
-|---|---:|---:|
-| Restaurants | 120 | 120 |
-| Dishes | 3,000 | 3,000 |
-| Sample intents | 40 | 40 |
-| Cities | 6 | 6: Bengaluru, Chennai, Delhi, Hyderabad, Mumbai, Pune (20 restaurants each) |
+|                | Expected |                                                                      Actual |
+| -------------- | -------: | --------------------------------------------------------------------------: |
+| Restaurants    |      120 |                                                                         120 |
+| Dishes         |    3,000 |                                                                       3,000 |
+| Sample intents |       40 |                                                                          40 |
+| Cities         |        6 | 6: Bengaluru, Chennai, Delhi, Hyderabad, Mumbai, Pune (20 restaurants each) |
 
 Validation: **0 errors, 3 warnings, 6 infos (`passed_with_warnings`)**. CSV
 and JSON are identical for all 3,120 records. There are no duplicate ids, no
@@ -977,16 +1195,16 @@ non-positive prices.
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Backend tests (`pytest --cov`, SQLite, dataset present) | **314 passed, 0 failed** (67 old + 247 new), 97% line coverage |
-| Official-dataset tests with the data hidden | 19 skipped with reason; `REQUIRE_DATASET=1` → collection error, as designed |
-| `ruff check` + `ruff format --check` | clean |
-| `validate_dataset.py` | exit 0; 0 errors, 3 warnings, 6 infos |
-| `prepare_dataset.py` run twice | exit 0; byte-identical output |
-| `fetch_dataset.py` second run | "already holds the verified original files. Nothing to do." |
-| `git check-ignore` | raw files, ZIP and processed files ignored; `manifest.json` not ignored |
-| CI workflow YAML | parses; backend job has the 5 new dataset steps |
+| Check                                                   | Result                                                                      |
+| ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Backend tests (`pytest --cov`, SQLite, dataset present) | **314 passed, 0 failed** (67 old + 247 new), 97% line coverage              |
+| Official-dataset tests with the data hidden             | 19 skipped with reason; `REQUIRE_DATASET=1` → collection error, as designed |
+| `ruff check` + `ruff format --check`                    | clean                                                                       |
+| `validate_dataset.py`                                   | exit 0; 0 errors, 3 warnings, 6 infos                                       |
+| `prepare_dataset.py` run twice                          | exit 0; byte-identical output                                               |
+| `fetch_dataset.py` second run                           | "already holds the verified original files. Nothing to do."                 |
+| `git check-ignore`                                      | raw files, ZIP and processed files ignored; `manifest.json` not ignored     |
+| CI workflow YAML                                        | parses; backend job has the 5 new dataset steps                             |
 
 ### Not verified
 
@@ -1031,18 +1249,18 @@ database, and the code supports both (D-008).
 
 ### Verified (actually run)
 
-| Check | Result |
-|---|---|
-| Backend tests (`pytest`, SQLite) | **67 passed, 0 failed**, 95% line coverage |
-| Frontend tests (`vitest`) | **14 passed, 0 failed** |
-| Ruff lint + format, ESLint, Prettier, `tsc` | all clean (0 warnings) |
-| Frontend production build | OK (478 kB JS, 152 kB gzipped) |
-| `alembic upgrade head` + `alembic check` on dev SQLite | OK, models match migrations |
-| Live `uvicorn` server | `/health` 200, `/ready` 200, 404 in error format, CORS header for `http://localhost:5173` |
-| Live Vite dev server | started on 5173, serves and compiles the app |
-| `APP_ENV=production` with dev defaults | refuses to start and lists all 7 problems, with no secrets in the message |
-| JSON log format | one JSON object per line with `request_id` |
-| `scripts\check.ps1` on Windows PowerShell 5.1 | all checks passed |
+| Check                                                  | Result                                                                                    |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Backend tests (`pytest`, SQLite)                       | **67 passed, 0 failed**, 95% line coverage                                                |
+| Frontend tests (`vitest`)                              | **14 passed, 0 failed**                                                                   |
+| Ruff lint + format, ESLint, Prettier, `tsc`            | all clean (0 warnings)                                                                    |
+| Frontend production build                              | OK (478 kB JS, 152 kB gzipped)                                                            |
+| `alembic upgrade head` + `alembic check` on dev SQLite | OK, models match migrations                                                               |
+| Live `uvicorn` server                                  | `/health` 200, `/ready` 200, 404 in error format, CORS header for `http://localhost:5173` |
+| Live Vite dev server                                   | started on 5173, serves and compiles the app                                              |
+| `APP_ENV=production` with dev defaults                 | refuses to start and lists all 7 problems, with no secrets in the message                 |
+| JSON log format                                        | one JSON object per line with `request_id`                                                |
+| `scripts\check.ps1` on Windows PowerShell 5.1          | all checks passed                                                                         |
 
 ### Not verified
 

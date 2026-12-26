@@ -1,9 +1,16 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { makeCart, makeOrder, makeProfile } from '../fixtures'
+import {
+  makeCart,
+  makeDishResult,
+  makeOrder,
+  makePage,
+  makeProfile,
+  makeRestaurant,
+} from '../fixtures'
 import { fakeBackend, jsonResponse, noAnswer } from '../helpers'
-import { renderApp } from '../renderApp'
+import { BASICS, renderApp } from '../renderApp'
 
 const HEALTH = { status: 'ok', service: 'twiggy-genie-backend', version: '0.1.0' }
 const READY = { status: 'ready', checks: { database: 'ok' } }
@@ -11,6 +18,8 @@ const ANSWERS = {
   'GET /health': HEALTH,
   'GET /ready': READY,
   'GET /api/cuisines': { items: [{ name: 'South Indian', restaurant_count: 3 }] },
+  'GET /api/restaurants': makePage([]),
+  'GET /api/dishes': makePage([]),
 }
 
 describe('HomePage', () => {
@@ -20,6 +29,16 @@ describe('HomePage', () => {
     renderApp('/', { visitor: true })
 
     expect(screen.getByRole('heading', { name: 'Order food by just asking.' })).toBeInTheDocument()
+    const southIndianPlate = await screen.findByRole('link', { name: 'South Indian' })
+    expect(southIndianPlate.querySelector('img')).toHaveAttribute(
+      'src',
+      '/images/dishes/masala-dosa.jpg',
+    )
+    expect(
+      screen
+        .getByRole('navigation', { name: 'Cuisines' })
+        .querySelector('img[src="/images/dishes/mixed-platter.jpg"]'),
+    ).toBeInTheDocument()
     expect(await screen.findByText('Backend ready')).toBeInTheDocument()
     expect(screen.getByText(/Version 0\.1\.0/)).toBeInTheDocument()
   })
@@ -28,6 +47,34 @@ describe('HomePage', () => {
     fakeBackend(ANSWERS)
     renderApp('/', { visitor: true })
     expect(screen.getByText(/Orders above ₹2,000 need an extra/)).toBeInTheDocument()
+  })
+
+  it('opens restaurant details and the selected dish from its photo card', async () => {
+    const restaurant = makeRestaurant()
+    const dish = makeDishResult()
+    fakeBackend({
+      ...ANSWERS,
+      'GET /api/restaurants': makePage([restaurant]),
+      'GET /api/dishes': makePage([dish]),
+    })
+
+    renderApp('/', { visitor: true })
+
+    const restaurantSection = await screen.findByRole('region', { name: 'Restaurants to try' })
+    const restaurantCard = await within(restaurantSection).findByRole('link', {
+      name: /Test Kitchen/,
+    })
+    expect(restaurantCard).toHaveAttribute('href', '/restaurants/R901')
+    expect(restaurantCard.querySelector('img')).toHaveAttribute(
+      'src',
+      '/images/dishes/masala-dosa.jpg',
+    )
+
+    const dishSection = screen.getByRole('region', { name: 'Dishes to try' })
+    const dishCard = await within(dishSection).findByRole('link', {
+      name: /Masala Dosa.*Test Kitchen/,
+    })
+    expect(dishCard).toHaveAttribute('href', '/restaurants/R901?q=Masala%20Dosa')
   })
 
   it('reports an unavailable database when /ready answers 503', async () => {
@@ -44,6 +91,8 @@ describe('HomePage', () => {
       'GET /health': noAnswer,
       'GET /ready': noAnswer,
       'GET /api/cuisines': noAnswer,
+      'GET /api/restaurants': noAnswer,
+      'GET /api/dishes': noAnswer,
     })
 
     const { user } = renderApp('/', { visitor: true })
@@ -57,11 +106,12 @@ describe('HomePage', () => {
     expect(backend.sent('GET /health')).toHaveLength(2)
   })
 
-  it("has one bowl per cuisine of the user's city, and the order on its way", async () => {
+  it("shows photo plates for the user's city cuisines, and the order on its way", async () => {
     const { reference, status, status_label, restaurant, item_count, placed_at } =
       makeOrder('preparing')
     const backend = fakeBackend({
       ...ANSWERS,
+      ...BASICS,
       'GET /api/profile': makeProfile(),
       'GET /api/cart': makeCart(0),
       'GET /api/orders': {

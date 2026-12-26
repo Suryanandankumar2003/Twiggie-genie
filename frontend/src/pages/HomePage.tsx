@@ -3,7 +3,7 @@ import HubIcon from '@mui/icons-material/HubOutlined'
 import ShieldIcon from '@mui/icons-material/VerifiedUserOutlined'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
-import Link from '@mui/material/Link'
+import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { Link as RouterLink, useNavigate } from 'react-router'
@@ -14,6 +14,9 @@ import { useGenie } from '../context/genie'
 import Composer from '../features/genie/Composer'
 import ActiveOrder from '../features/home/ActiveOrder'
 import CuisineThali from '../features/home/CuisineThali'
+import ContextSuggestions from '../features/home/ContextSuggestions'
+import HomePicks from '../features/home/HomePicks'
+import Recommendations from '../features/home/Recommendations'
 import BackendStatusCard from '../features/system-status/BackendStatusCard'
 import { useSubmit } from '../hooks/useSubmit'
 import { errorMessage } from '../utils/errors'
@@ -44,13 +47,38 @@ export default function HomePage() {
         component="section"
         aria-label="Ask the genie"
         sx={{
+          position: 'relative',
+          overflow: 'hidden',
           display: 'grid',
-          gap: { xs: 5, md: 8 },
+          gap: { xs: 4, md: 6 },
           alignItems: 'center',
           gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1.15fr) minmax(0, 1fr)' },
+          p: { xs: 2.5, sm: 4, lg: 5 },
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: { xs: 4, md: 6 },
+          bgcolor: 'background.paper',
+          backgroundImage:
+            'linear-gradient(125deg, rgba(var(--mui-palette-primary-mainChannel) / 0.07), transparent 55%)',
+          boxShadow: '0 24px 70px rgba(12, 28, 18, 0.09)',
         }}
       >
         <div>
+          <Typography
+            component="p"
+            variant="overline"
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.75,
+              color: 'primary.main',
+              fontWeight: 760,
+              letterSpacing: '0.12em',
+              mb: 1.5,
+            }}
+          >
+            <GenieIcon fontSize="small" color="secondary" /> Your food, your way
+          </Typography>
           <Typography variant="h1">Order food by just asking.</Typography>
           <Typography variant="subtitle1" sx={{ mt: 2.5, mb: 3.5, maxWidth: '54ch' }}>
             Say what you feel like eating, in English, Hindi or Hinglish. The genie searches real
@@ -67,16 +95,39 @@ export default function HomePage() {
               {errorMessage(error)}
             </Alert>
           ) : null}
-          <Typography sx={{ mt: 2 }}>
-            Or{' '}
-            <Link component={RouterLink} to="/restaurants">
-              browse the restaurants
-            </Link>{' '}
-            yourself.
-          </Typography>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mt: 2 }}>
+            <Button component={RouterLink} to="/restaurants" variant="outlined">
+              Browse restaurants
+            </Button>
+            {user ? (
+              <Button component={RouterLink} to="/groups/new" color="inherit">
+                Start a group order
+              </Button>
+            ) : (
+              <Typography sx={{ alignSelf: 'center', ml: 0.5 }}>
+                Or browse the menus yourself.
+              </Typography>
+            )}
+          </Stack>
         </div>
         <CuisineThali />
       </Box>
+
+      <HomePicks />
+
+      {user ? (
+        <Box
+          sx={{
+            display: 'grid',
+            gap: { xs: 4, lg: 5 },
+            gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) minmax(0, 1fr)' },
+            alignItems: 'start',
+          }}
+        >
+          <Recommendations />
+          <ContextSuggestions />
+        </Box>
+      ) : null}
 
       <Box
         component="section"

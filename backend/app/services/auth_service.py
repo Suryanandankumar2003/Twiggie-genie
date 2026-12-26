@@ -31,7 +31,7 @@ from app.core.tokens import IssuedToken, TokenError, create_access_token, decode
 from app.db.session import begin_change
 from app.models import User
 from app.models.enums import AccountType
-from app.schemas.auth import AccountOut, RegisterRequest, TokenResponse
+from app.schemas.auth import AccountOut, ChangePasswordRequest, RegisterRequest, TokenResponse
 from app.schemas.profile import ProfileUpdate
 from app.services.profile_service import apply_profile_changes
 
@@ -217,3 +217,63 @@ def logout(session: Session, user: User) -> None:
     user.token_version += 1
     session.commit()
     logger.info("user logged out", extra={"user_id": str(user.id)})
+
+
+def change_password(
+    session: Session,
+    user: User,
+    request: ChangePasswordRequest,
+    settings: Settings,
+    limiters: RateLimiters,
+    client_ip: str,
+) -> TokenResponse:
+    """Replace a registered user's password and revoke their other sessions."""
+    if user.account_type is not AccountType.REGISTERED or user.email is None:
+        raise AppError(
+            "Evaluation accounts do not have passwords.",
+            code="password_unavailable",
+            status_code=403,
+        )
+    if user.password_hash is None:
+        raise AppError(
+            "This account cannot change its password.", code="password_unavailable", status_code=403
+        )
+
+    failure_key = (client_ip, user.email)
+    limiters.login_attempts.hit(client_ip)
+    limiters.login_failures.check(failure_key)
+    if not verify_password(user.password_hash, request.current_password):
+        limiters.login_failures.record(failure_key)
+        raise AppError(
+            "Current password is incorrect.", code="current_password_incorrect", status_code=400
+        )
+    limiters.login_failures.reset(failure_key)
+
+    if verify_password(user.password_hash, request.new_password):
+        raise AppError(
+            "Choose a new password that is different from your current password.",
+            code="password_unchanged",
+            status_code=400,
+        )
+    local_part = user.email.split("@", 1)[0]
+    if len(local_part) >= 4 and local_part in request.new_password.lower():
+        raise AppError(
+            "New password must not contain your email address.",
+            code="validation_error",
+            status_code=422,
+            details=[
+                {
+                    "field": "body.new_password",
+                    "message": "must not contain your email address",
+                    "type": "value_error",
+                }
+            ],
+        )
+
+    new_hash = hash_password(request.new_password)
+    begin_change(session)
+    user.password_hash = new_hash
+    user.token_version += 1
+    session.commit()
+    logger.info("user password changed", extra={"user_id": str(user.id)})
+    return token_response(user, settings)

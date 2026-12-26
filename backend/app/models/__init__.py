@@ -9,6 +9,7 @@ from app.db.base import Base
 from app.models.cart import MAX_ITEM_QUANTITY, Cart, CartItem
 from app.models.catalog import Dish, DishAllergen, Restaurant
 from app.models.conversation import Conversation, ConversationMessage
+from app.models.group import GroupLine, GroupMember, GroupSession
 from app.models.idempotency import IdempotencyRecord
 from app.models.order import (
     MUTABLE_ORDER_COLUMNS,
@@ -31,6 +32,9 @@ __all__ = [
     "DeliveryAddress",
     "Dish",
     "DishAllergen",
+    "GroupLine",
+    "GroupMember",
+    "GroupSession",
     "IdempotencyRecord",
     "ImmutableRecordError",
     "Order",

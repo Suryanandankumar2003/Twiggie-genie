@@ -23,6 +23,11 @@ export interface LoginInput {
   password: string
 }
 
+export interface ChangePasswordInput {
+  current_password: string
+  new_password: string
+}
+
 export interface RegisterInput {
   name: string
   email: string

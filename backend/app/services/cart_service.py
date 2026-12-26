@@ -84,6 +84,7 @@ from app.models import (
     CartItem,
     DeliveryAddress,
     Dish,
+    GroupSession,
     OrderConfirmation,
     Restaurant,
     User,
@@ -744,6 +745,14 @@ def _write(
         flag_modified(cart, "updated_at")
         session.flush()
         _invalidate_confirmations(session, cart, stamp)
+        # The active cart row is reused. Once emptied it no longer contains
+        # the group's order, so release the link in this same transaction.
+        if not cart.items:
+            session.execute(
+                update(GroupSession)
+                .where(GroupSession.owner_id == user_id, GroupSession.prepared_cart_id == cart.id)
+                .values(prepared_cart_id=None, status="open")
+            )
 
         # The operation may have changed the budget authorization itself.
         ctx = _context(user, settings, now, cart)

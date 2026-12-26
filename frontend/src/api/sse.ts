@@ -25,8 +25,13 @@ export class StreamInterruptedError extends Error {
 export async function* readSse(
   body: ReadableStream<Uint8Array>,
   idleTimeoutMs: number,
+  signal?: AbortSignal,
 ): AsyncGenerator<ServerSentEvent> {
   const reader = body.getReader()
+  const close = () => {
+    void reader.cancel().catch(() => undefined)
+  }
+  signal?.addEventListener('abort', close, { once: true })
   const decoder = new TextDecoder()
   let buffer = ''
   try {
@@ -42,6 +47,7 @@ export async function* readSse(
       }
     }
   } finally {
+    signal?.removeEventListener('abort', close)
     reader.cancel().catch(() => undefined) // closes the connection if it is still open
   }
 }

@@ -1,6 +1,14 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+
+vi.mock('../../src/features/profile/MapLocationPicker', () => ({
+  default: ({ onPick }: { onPick: (coordinate: { lat: number; lng: number }) => void }) => (
+    <button type="button" onClick={() => onPick({ lat: 18.521, lng: 73.861 })}>
+      Place map pin
+    </button>
+  ),
+}))
 
 import { getToken } from '../../src/api/session'
 import { account, makeProfile } from '../fixtures'
@@ -18,6 +26,8 @@ const NO_ORDERS = { orders: [], next_offset: null }
 const HOME_PAGE = {
   'GET /api/orders': NO_ORDERS,
   'GET /api/cuisines': { items: [] },
+  'GET /api/restaurants': { items: [] },
+  'GET /api/dishes': { items: [] },
   'GET /health': { status: 'ok', service: 'twiggy-genie-backend', version: '1' },
   'GET /ready': { status: 'ready', checks: {} },
 }
@@ -193,9 +203,87 @@ describe('the profile', () => {
     renderApp('/profile')
     expect(await screen.findByText(/No menu says whether a dish contains sesame/)).toBeVisible()
   })
+
+  it('changes the password and replaces the session with the refreshed token', async () => {
+    const backend = fakeBackend({
+      ...BASICS,
+      'POST /api/auth/change-password': { ...LOGGED_IN, access_token: 'token-updated' },
+    })
+    const { user } = renderApp('/profile')
+    const passwordSettings = await screen.findByRole('region', { name: 'Password settings' })
+    await user.type(
+      within(passwordSettings).getByLabelText(/^Current password/),
+      'old-password-123',
+    )
+    await user.type(
+      within(passwordSettings).getByLabelText(/^New password/),
+      'another-secure-passphrase-33',
+    )
+    await user.type(
+      within(passwordSettings).getByLabelText(/^Confirm new password/),
+      'another-secure-passphrase-33',
+    )
+    await user.click(screen.getByRole('button', { name: 'Update password' }))
+
+    expect(
+      await screen.findByText('Password changed. Other signed-in devices were logged out.'),
+    ).toBeInTheDocument()
+    expect(backend.sent('POST /api/auth/change-password')[0].body).toEqual({
+      current_password: 'old-password-123',
+      new_password: 'another-secure-passphrase-33',
+    })
+    expect(getToken()).toBe('token-updated')
+  })
 })
 
 describe('the delivery address', () => {
+  const lookup = 'POST /api/profile/address-lookup'
+  const suggested = {
+    city: 'Pune',
+    line1: 'Lake Road',
+    line2: 'Shivajinagar',
+    pincode: '411005',
+  }
+
+  it('fills street, area and PIN from the map and saves the edited address at that pin', async () => {
+    const backend = fakeBackend({
+      ...BASICS,
+      'GET /api/cities': CITIES,
+      [lookup]: suggested,
+      'PATCH /api/profile': makeProfile(),
+    })
+    const { user } = renderApp('/profile/address')
+
+    await user.click(await screen.findByRole('button', { name: 'Pick on map' }))
+    expect(backend.sent(lookup)).toHaveLength(0)
+    await user.click(await screen.findByRole('button', { name: 'Place map pin' }))
+
+    expect(await screen.findByRole('combobox', { name: /^Delivery city/ })).toHaveTextContent(
+      'Pune',
+    )
+    expect(backend.sent(lookup)[0].body).toEqual({ lat: 18.521, lng: 73.861 })
+    expect(await screen.findByDisplayValue('Lake Road')).toBe(
+      screen.getByLabelText(/^House, street/),
+    )
+    expect(screen.getByLabelText('Area, landmark')).toHaveValue('Shivajinagar')
+    expect(screen.getByLabelText('PIN code')).toHaveValue('411005')
+    await user.type(screen.getByLabelText(/^House, street/), '{Home}Flat 12, ')
+    expect(backend.sent('PATCH /api/profile')).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Save address' }))
+    expect(await screen.findByText('Delivery address saved')).toBeInTheDocument()
+    expect(backend.sent('PATCH /api/profile')[0].body).toEqual({
+      city: 'Pune',
+      address: {
+        label: 'Home',
+        line1: 'Flat 12, Lake Road',
+        line2: 'Shivajinagar',
+        pincode: '411005',
+        lat: 18.521,
+        lng: 73.861,
+      },
+    })
+  })
+
   it('selects the nearest supported city and fills the address from device location', async () => {
     const previousGeolocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
     Object.defineProperty(navigator, 'geolocation', {
@@ -217,16 +305,9 @@ describe('the delivery address', () => {
     })
     const backend = fakeBackend({
       ...BASICS,
-      'GET /api/cities': {
-        items: [
-          {
-            name: 'Pune',
-            aliases: [],
-            restaurant_count: 20,
-            reference_point: { lat: 18.52, lng: 73.86 },
-          },
-        ],
-      },
+      'GET /api/profile': makeProfile({ city: null, delivery_address: null }),
+      'GET /api/cities': CITIES,
+      [lookup]: suggested,
       'PATCH /api/profile': makeProfile(),
     })
     const { user, path } = renderApp('/profile/address')
@@ -235,8 +316,9 @@ describe('the delivery address', () => {
     expect(await screen.findByRole('combobox', { name: /^Delivery city/ })).toHaveTextContent(
       'Pune',
     )
-    expect(screen.getByLabelText(/^House, street/)).toHaveValue('Device location')
-    expect(screen.getByText(/Selected Pune and your exact device location/)).toBeInTheDocument()
+    expect(backend.sent(lookup)[0].body).toEqual({ lat: 18.52, lng: 73.86 })
+    expect(screen.getByLabelText(/^House, street/)).toHaveValue('Lake Road')
+    expect(screen.getByText(/Pin selected in Pune/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Save address' }))
     expect(await screen.findByText('Delivery address saved')).toBeInTheDocument()
@@ -245,14 +327,94 @@ describe('the delivery address', () => {
     expect(backend.sent('PATCH /api/profile')[0].body).toEqual({
       city: 'Pune',
       address: {
-        label: 'Current location',
-        line1: 'Device location',
-        line2: null,
-        pincode: null,
+        label: 'Home',
+        line1: 'Lake Road',
+        line2: 'Shivajinagar',
+        pincode: '411005',
         lat: 18.52,
         lng: 73.86,
       },
     })
+  })
+
+  it.each(['Map location', 'Device location'])(
+    'repairs a saved "%s" only on request',
+    async (line1) => {
+      const backend = fakeBackend({
+        ...BASICS,
+        'GET /api/cities': CITIES,
+        'GET /api/profile': makeProfile({
+          delivery_address: {
+            ...makeProfile().delivery_address!,
+            label: 'Map location',
+            line1,
+            location_source: 'user_provided',
+          },
+        }),
+        [lookup]: suggested,
+      })
+      const { user } = renderApp('/profile/address')
+      expect(await screen.findByLabelText(/^House, street/)).toHaveValue('')
+      expect(backend.sent(lookup)).toHaveLength(0)
+      expect(screen.getByRole('button', { name: 'Save address' })).toBeDisabled()
+      await user.click(screen.getByRole('button', { name: 'Find address for this pin' }))
+      expect(await screen.findByDisplayValue('Lake Road')).toBeVisible()
+      expect(backend.sent(lookup)[0].body).toEqual({ lat: 18.52, lng: 73.86 })
+    },
+  )
+
+  it('keeps the pin when the street is unknown and requires the missing details', async () => {
+    const backend = fakeBackend({
+      ...BASICS,
+      'GET /api/cities': CITIES,
+      [lookup]: { ...suggested, line1: null, pincode: null },
+      'PATCH /api/profile': makeProfile(),
+    })
+    const { user } = renderApp('/profile/address')
+    await user.click(await screen.findByRole('button', { name: 'Pick on map' }))
+    await user.click(await screen.findByRole('button', { name: 'Place map pin' }))
+    expect(await screen.findByDisplayValue('Shivajinagar')).toBeVisible()
+    const street = screen.getByLabelText(/^House, street/)
+    expect(street).toHaveValue('')
+    const save = screen.getByRole('button', { name: 'Save address' })
+    expect(save).toBeDisabled()
+    await user.type(street, 'Map location')
+    expect(save).toBeDisabled()
+    await user.clear(street)
+    await user.type(street, 'Flat 2, Main Road')
+    await user.click(save)
+    expect(await screen.findByText('Delivery address saved')).toBeVisible()
+    expect(backend.sent('PATCH /api/profile')[0].body?.address).toMatchObject({
+      lat: 18.521,
+      lng: 73.861,
+      line1: 'Flat 2, Main Road',
+      line2: 'Shivajinagar',
+      pincode: null,
+    })
+  })
+
+  it('keeps user edits and ignores an earlier lookup that finishes last', async () => {
+    let finishFirst!: (value: typeof suggested) => void
+    const first = new Promise<typeof suggested>((resolve) => {
+      finishFirst = resolve
+    })
+    const backend = fakeBackend({
+      ...BASICS,
+      'GET /api/cities': CITIES,
+      [lookup]: () => first,
+    })
+    const { user } = renderApp('/profile/address')
+    await user.click(await screen.findByRole('button', { name: 'Pick on map' }))
+    const pin = await screen.findByRole('button', { name: 'Place map pin' })
+    await user.click(pin)
+    await user.type(screen.getByLabelText('Area, landmark'), 'Near gate 2')
+    expect(screen.getByRole('button', { name: 'Save address' })).toBeDisabled()
+    backend.answer(lookup, suggested)
+    await user.click(pin)
+    expect(await screen.findByDisplayValue('Lake Road')).toBeVisible()
+    await act(async () => finishFirst({ ...suggested, line1: 'Other street' }))
+    expect(screen.getByLabelText(/^House, street/)).toHaveValue('Lake Road')
+    expect(screen.getByLabelText('Area, landmark')).toHaveValue('Near gate 2')
   })
 
   it('shows a refused PIN code next to the field, then saves', async () => {

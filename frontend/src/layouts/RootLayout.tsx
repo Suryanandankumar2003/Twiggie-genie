@@ -68,23 +68,29 @@ export default function RootLayout() {
         position="sticky"
         color="inherit"
         elevation={0}
-        sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
+        sx={{
+          borderBottom: 1,
+          borderColor: 'divider',
+          bgcolor: 'rgba(var(--mui-palette-background-paperChannel) / 0.88)',
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+        }}
       >
-        <Toolbar sx={{ gap: { xs: 0.5, sm: 1 } }}>
+        <Toolbar sx={{ minHeight: { xs: 62, sm: 72 }, gap: { xs: 0.5, sm: 1 } }}>
           <Link
             component={RouterLink}
             to="/"
             color="inherit"
             underline="none"
             aria-label="Twiggy Genie, home"
-            sx={{ mr: 2 }}
+            sx={{ mr: { xs: 1, sm: 2 } }}
           >
             <Logo />
           </Link>
           <Box
             component="nav"
             aria-label="Main"
-            sx={{ display: { xs: 'none', md: 'flex' }, gap: 0.5, flexGrow: 1 }}
+            sx={{ display: { xs: 'none', md: 'flex' }, gap: 0.75, flexGrow: 1 }}
           >
             <TopLink to="/restaurants">Restaurants</TopLink>
             <TopLink to="/genie">Genie</TopLink>
@@ -148,11 +154,24 @@ export default function RootLayout() {
       </Container>
 
       {fullScreen ? null : (
-        <Box component="footer" sx={{ py: 3, px: 2, textAlign: 'center' }}>
+        <Box
+          component="footer"
+          sx={{
+            py: 2.5,
+            px: 2,
+            textAlign: 'center',
+            borderTop: 1,
+            borderColor: 'divider',
+            bgcolor: 'rgba(var(--mui-palette-background-paperChannel) / 0.48)',
+          }}
+        >
           <Typography variant="body2" color="textSecondary">
             Twiggy Genie is a simulated platform. No real payments are taken and no real food is
             ordered.
           </Typography>
+          <Link href="/images/dishes/credits.md" target="_blank" rel="noreferrer" variant="body2">
+            Food photo credits and licenses
+          </Link>
         </Box>
       )}
       <PhoneNavigation pathname={pathname} />
@@ -177,7 +196,12 @@ export default function RootLayout() {
 }
 
 /** React Router marks the current page's link with the class "active". */
-const ACTIVE = { '&.active': { bgcolor: 'primary.light' } }
+const ACTIVE = {
+  borderRadius: 999,
+  '&.active': { bgcolor: 'primary.light', color: 'primary.dark' },
+  '&:hover': { bgcolor: 'action.hover' },
+  '&.active:hover': { bgcolor: 'primary.light' },
+}
 
 function TopLink({ to, children }: { to: string; children: ReactNode }) {
   return (
@@ -220,6 +244,10 @@ function PhoneNavigation({ pathname }: { pathname: string }) {
         zIndex: 'appBar',
         borderTop: 1,
         borderColor: 'divider',
+        bgcolor: 'rgba(var(--mui-palette-background-paperChannel) / 0.96)',
+        backdropFilter: 'blur(16px)',
+        WebkitBackdropFilter: 'blur(16px)',
+        boxShadow: '0 -8px 30px rgba(12, 28, 18, 0.08)',
         height: 'calc(64px + env(safe-area-inset-bottom))',
         pb: 'env(safe-area-inset-bottom)',
       }}

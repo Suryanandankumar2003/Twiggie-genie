@@ -23,6 +23,7 @@ def secure_production_values(**overrides: Any) -> dict[str, Any]:
         "mcp_public_url": "https://api.twiggy.example.com/mcp",
         "mcp_internal_url": "http://backend:8000/mcp",
         "cors_origins": ["https://twiggy.example.com"],
+        "forwarded_allow_ips": "10.0.0.1,10.1.0.0/16",
     }
     values.update(overrides)
     return values
@@ -76,6 +77,11 @@ def test_plain_http_public_urls_are_rejected() -> None:
 def test_frontend_origin_must_be_allowed_by_cors() -> None:
     with pytest.raises(ValidationError, match="must include the FRONTEND_URL origin"):
         build(cors_origins=["https://other.example.com"])
+
+
+def test_trusted_proxy_configuration_is_required_in_production() -> None:
+    with pytest.raises(ValidationError, match="FORWARDED_ALLOW_IPS"):
+        build(forwarded_allow_ips="")
 
 
 def test_wildcard_cors_is_rejected() -> None:

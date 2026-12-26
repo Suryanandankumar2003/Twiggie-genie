@@ -28,6 +28,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         startSession(response)
         setWelcome({ kind: 'back', name: response.user.name })
       },
+      changePassword: async (input) => startSession(await authApi.changePassword(input)),
       register: async (input) => {
         const response = await authApi.register(input)
         startSession(response)

@@ -48,6 +48,48 @@ test('signing up, then changing the profile and the address', async ({ page }) =
   await expect(page.getByText('12 Lake Road, Bengaluru, 560001')).toBeVisible()
 })
 
+test('a delivery pin can move from GPS to the map and keeps the corrected address', async ({
+  page,
+  context,
+}) => {
+  const shopper = await logInNewUser(page)
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 12.975, longitude: 77.605 })
+  // Keep browser runs independent of external map services while using real Leaflet clicks.
+  await page.route('https://tile.openstreetmap.org/**', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  )
+  const pins: { lat: number; lng: number }[] = []
+  await page.route(`${API}/api/profile/address-lookup`, (route) => {
+    pins.push(route.request().postDataJSON())
+    return route.fulfill({
+      json: {
+        city: 'Bengaluru',
+        line1: pins.length === 1 ? 'Lake Road' : 'Park Road',
+        line2: 'Central',
+        pincode: '560001',
+      },
+    })
+  })
+  await page.goto('/profile/address')
+  await page.getByRole('button', { name: 'Use my location' }).click()
+  const street = page.getByLabel('House, street')
+  await expect(street).toHaveValue('Lake Road')
+  expect(pins[0]).toEqual({ lat: 12.975, lng: 77.605 })
+  await page.getByRole('button', { name: 'Pick on map' }).click()
+  await page.locator('.leaflet-container').click({ position: { x: 110, y: 110 } })
+  await expect(street).toHaveValue('Park Road')
+  expect(pins[1]).not.toEqual(pins[0])
+  await street.fill('Flat 4, Park Road')
+  await page.getByRole('button', { name: 'Save address' }).click()
+  await expect(page.getByText('Flat 4, Park Road, Central, Bengaluru, 560001')).toBeVisible()
+  const saved = await shopper.get('/api/profile')
+  expect(saved.delivery_address).toMatchObject({ ...pins[1], line1: 'Flat 4, Park Road' })
+})
+
 test('logging in returns to the page that asked for it, and logging out ends the token', async ({
   page,
 }) => {

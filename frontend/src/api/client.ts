@@ -48,6 +48,7 @@ export interface RequestOptions {
   token?: string | null
   /** Lets the server recognise a retry of the same change and apply it once. */
   idempotencyKey?: string
+  lastEventId?: number
   /** Lets the caller cancel, e.g. when a component unmounts. */
   signal?: AbortSignal
   timeoutMs?: number
@@ -89,13 +90,14 @@ async function readJson(response: Response): Promise<unknown> {
  * everything else goes through `apiRequest`.
  */
 export async function openRequest(path: string, options: RequestOptions = {}): Promise<Response> {
-  const { method = 'GET', body, idempotencyKey, signal } = options
+  const { method = 'GET', body, idempotencyKey, signal, lastEventId } = options
   const token = options.token === undefined ? getToken() : options.token
 
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
+  if (lastEventId !== undefined) headers['Last-Event-ID'] = String(lastEventId)
 
   let response: Response
   try {

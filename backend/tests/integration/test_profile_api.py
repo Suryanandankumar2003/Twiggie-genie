@@ -3,12 +3,15 @@
 from collections.abc import Iterator
 from typing import Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.models import DeliveryAddress, UserAllergen
+from app.services import address_lookup
 from tests.api_support import bearer, error_code, register_token
 
 
@@ -131,6 +134,125 @@ def test_address_with_coordinates_in_the_city(api: TestClient, token: str) -> No
     assert (address["lat"], address["lng"]) == (12.9716, 77.607)
 
 
+LOOKUP = "/api/profile/address-lookup"
+PIN = {"lat": 28.6129123, "lng": 77.2295345}
+
+
+def test_lookup_uses_only_rounded_coordinates_and_does_not_save(
+    api: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = []
+
+    def provider(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            200,
+            json={
+                "features": [
+                    {
+                        "geometry": {"coordinates": [77.2295, 28.6129]},
+                        "properties": {
+                            "countrycode": "IN",
+                            "street": "Shahjahan Road",
+                            "locality": "Pandara Park",
+                            "postcode": "110003",
+                            "name": "India Gate",
+                            "housenumber": "7",
+                        },
+                    },
+                ]
+            },
+        )
+
+    client = httpx2.Client(transport=httpx2.MockTransport(provider))
+    monkeypatch.setattr(address_lookup.httpx2, "Client", lambda **_: client)
+    headers = bearer(token)
+    before = api.get("/api/profile", headers=headers).json()
+    response = api.post(LOOKUP, headers=headers, json=PIN)
+    assert response.status_code == 200
+    assert response.json() == {
+        "city": "Delhi",
+        "line1": "Shahjahan Road",
+        "line2": "Pandara Park",
+        "pincode": "110003",
+    }
+    (request,) = requests
+    assert request.url.host == "photon.komoot.io"
+    assert request.url.params["lat"] == "28.6129"
+    assert request.url.params["lon"] == "77.2295"
+    assert "authorization" not in request.headers
+    assert "cookie" not in request.headers
+    assert api.get("/api/profile", headers=headers).json() == before
+
+
+def test_lookup_rejects_untrusted_or_distant_data(
+    api: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    features = [
+        None,
+        {
+            "geometry": {"coordinates": [77, 28]},
+            "properties": {
+                "countrycode": "IN",
+                "street": "Too far away",
+            },
+        },
+        {
+            "geometry": {"coordinates": [77.2295, 28.6129]},
+            "properties": {
+                "countrycode": "IN",
+                "name": "Nearby shop",
+                "district": "Central Vista",
+                "street": "<script>bad</script>",
+                "locality": "hidden\ncontrol",
+                "postcode": "000000",
+            },
+        },
+    ]
+    monkeypatch.setattr(address_lookup, "_photon", lambda _: {"features": features})
+    response = api.post(LOOKUP, headers=bearer(token), json=PIN)
+    assert response.json() == {
+        "city": "Delhi",
+        "line1": None,
+        "line2": "Central Vista",
+        "pincode": None,
+    }
+
+
+def test_unavailable_lookup_preserves_the_city(
+    api: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def offline(_pin: object) -> None:
+        raise httpx2.ReadTimeout("timeout")
+
+    monkeypatch.setattr(address_lookup, "_photon", offline)
+    response = api.post(LOOKUP, headers=bearer(token), json=PIN)
+    assert response.json() == {"city": "Delhi", "line1": None, "line2": None, "pincode": None}
+
+
+def test_lookup_checks_auth_input_and_coverage_before_contacting_provider(
+    api: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(address_lookup, "_photon", lambda _: pytest.fail("unexpected lookup"))
+    assert api.post(LOOKUP, json=PIN).status_code == 401
+    headers = bearer(token)
+    for body in [{"lat": 42}, {**PIN, "lat": True}, {**PIN, "lng": 181}, {**PIN, "url": "x"}]:
+        assert api.post(LOOKUP, headers=headers, json=body).status_code == 422
+    outside = api.post(LOOKUP, headers=headers, json={"lat": 0, "lng": 0})
+    assert error_code(outside) == "address_outside_city"
+
+
+def test_disabled_provider_and_user_rate_limit(
+    api: TestClient, token: str, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "address_lookup_provider", "disabled")
+    monkeypatch.setattr(address_lookup, "_photon", lambda _: pytest.fail("unexpected lookup"))
+    for _ in range(10):
+        assert api.post(LOOKUP, headers=bearer(token), json=PIN).json()["city"] == "Delhi"
+    assert api.post(LOOKUP, headers=bearer(token), json=PIN).status_code == 429
+    assert api.post(LOOKUP, headers=bearer(register_token(api)), json=PIN).status_code == 200
+
+
 def test_address_far_from_the_city_is_rejected(api: TestClient, token: str) -> None:
     response = _patch(api, token, address={"line1": "Gateway", "lat": 18.92, "lng": 72.83})
     assert response.status_code == 422
@@ -197,6 +319,8 @@ def test_exactly_one_address_per_user_is_kept(
         {"account_type": "registered"},
         {"diet": "vegan"},
         {"address": {"line1": "x", "lat": 12.9}},
+        {"address": {"line1": "Map location"}},
+        {"address": {"line1": "  DEVICE  Location "}},
     ],
 )
 def test_invalid_profile_modifications_are_rejected(

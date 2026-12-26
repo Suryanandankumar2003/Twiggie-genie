@@ -47,6 +47,11 @@ def test_asking_to_cancel() -> None:
     assert asks_to_cancel("please cancel my order")
     assert asks_to_cancel("order cancel kar do")
     assert not asks_to_cancel("where is my order?")
+    assert asks_to_cancel("मेरा ऑर्डर रद्द कर दो")
+    assert asks_to_cancel("Cancel order TG-12345678", "TG-12345678")
+    assert not asks_to_cancel("Cancel order TG-12345678", "TG-87654321")
+    assert not asks_to_cancel("cancel my order if it is late")
+    assert not asks_to_cancel('"cancel"')
 
 
 @pytest.mark.parametrize(

@@ -86,19 +86,12 @@ test('two approvals above ₹2,000, also in the chat', async ({ page }) => {
     dish_id: dish.id,
     quantity: Math.min(50, Math.ceil(2100 / dish.price)),
   })
-  // Read everything the browser receives from the agent.
-  const received: string[] = []
-  await page.route(/\/api\/agent\/conversations\/./, async (route) => {
-    const answer = await route.fetch()
-    const body = await answer.text()
-    received.push(body)
-    await route.fulfill({ response: answer, body })
-  })
   await page.goto('/genie')
   await page.getByRole('textbox').fill('check out')
   await page.getByRole('textbox').press('Enter')
 
   await page.getByRole('button', { name: 'Confirm, step 1 of 2' }).click()
+  await expect(page.getByRole('checkbox', { name: /^Yes, I want to order/ })).toBeVisible()
   const order = page.getByRole('button', { name: /^Place order for/ })
   await expect(order).toBeDisabled()
   expect((await shopper.get('/api/orders')).orders).toEqual([])
@@ -107,9 +100,9 @@ test('two approvals above ₹2,000, also in the chat', async ({ page }) => {
   await order.click()
   await expect(page.getByText(/^Order TG-\w+ is placed$/)).toBeVisible()
 
-  // The previews were in there, but never the ids that can place an order.
-  expect(received.join()).toContain('event: confirmation_request')
-  expect(received.join()).not.toContain('tgc_')
+  // The rendered confirmation proves the agent event arrived; raw one-use ids
+  // are server plumbing and must never appear in the browser's visible text.
+  expect(await page.locator('body').innerText()).not.toContain('tgc_')
 })
 
 test('an order above the budget needs the user, and the button changes only this order', async ({

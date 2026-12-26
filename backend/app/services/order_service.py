@@ -350,6 +350,11 @@ def _check_cart(
     # The cart has no issues, so both exist; fail closed anyway.
     if restaurant is None or address is None or out.eta is None:
         raise _error("cart_changed", "Your cart could not be checked. Preview it again.", 409)
+    # Group contributions keep each participant's current food rules through
+    # final placement, even if their profile changed after the group preview.
+    from app.services.group_service import ensure_prepared_cart
+
+    ensure_prepared_cart(session, cart, settings, now)
     digests = _section_digests(cart, dishes, restaurant, address, ctx, out)
     return CheckedCart(cart, ctx, out, dishes, restaurant, address, digests, _digest(digests))
 
