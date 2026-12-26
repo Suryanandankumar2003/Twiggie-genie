@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 
 import { getToken } from '../../src/api/session'
 import { account, makeProfile } from '../fixtures'
@@ -196,6 +196,65 @@ describe('the profile', () => {
 })
 
 describe('the delivery address', () => {
+  it('selects the nearest supported city and fills the address from device location', async () => {
+    const previousGeolocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation')
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (success: PositionCallback) =>
+          success({
+            coords: { latitude: 18.52, longitude: 73.86 },
+            timestamp: Date.now(),
+          } as GeolocationPosition),
+      },
+    })
+    onTestFinished(() => {
+      if (previousGeolocation) {
+        Object.defineProperty(navigator, 'geolocation', previousGeolocation)
+      } else {
+        Reflect.deleteProperty(navigator, 'geolocation')
+      }
+    })
+    const backend = fakeBackend({
+      ...BASICS,
+      'GET /api/cities': {
+        items: [
+          {
+            name: 'Pune',
+            aliases: [],
+            restaurant_count: 20,
+            reference_point: { lat: 18.52, lng: 73.86 },
+          },
+        ],
+      },
+      'PATCH /api/profile': makeProfile(),
+    })
+    const { user, path } = renderApp('/profile/address')
+
+    await user.click(await screen.findByRole('button', { name: 'Use my location' }))
+    expect(await screen.findByRole('combobox', { name: /^Delivery city/ })).toHaveTextContent(
+      'Pune',
+    )
+    expect(screen.getByLabelText(/^House, street/)).toHaveValue('Device location')
+    expect(screen.getByText(/Selected Pune and your exact device location/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save address' }))
+    expect(await screen.findByText('Delivery address saved')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Profile' })).toBeInTheDocument()
+    expect(path()).toBe('/profile')
+    expect(backend.sent('PATCH /api/profile')[0].body).toEqual({
+      city: 'Pune',
+      address: {
+        label: 'Current location',
+        line1: 'Device location',
+        line2: null,
+        pincode: null,
+        lat: 18.52,
+        lng: 73.86,
+      },
+    })
+  })
+
   it('shows a refused PIN code next to the field, then saves', async () => {
     const backend = fakeBackend({
       ...BASICS,

@@ -7,6 +7,7 @@ export interface City {
   name: string
   aliases: string[]
   restaurant_count: number
+  reference_point?: { lat: number; lng: number } | null
 }
 
 export interface Cuisine {

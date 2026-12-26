@@ -15,6 +15,7 @@ import PageHeader from '../components/PageHeader'
 import { useCart } from '../context/cart'
 import { useNotify } from '../context/notifications'
 import { useProfile } from '../context/profile'
+import { fetchCities } from '../api/catalog'
 import CitySelect from '../features/profile/CitySelect'
 import { useSubmit } from '../hooks/useSubmit'
 import type { Address, AddressInput, Profile } from '../types/account'
@@ -23,6 +24,7 @@ import { fieldErrors } from '../utils/errors'
 // The label the backend gives to "somewhere in this city", when the user never
 // entered a street. Such an address must not be offered for editing.
 const NO_STREET_LABEL = 'City reference point'
+const MAX_CITY_DISTANCE_KM = 40
 
 export default function AddressPage() {
   const { profile, error, reload } = useProfile()
@@ -55,8 +57,17 @@ function AddressForm({ profile }: { profile: Profile }) {
     street?.location_source === 'user_provided' ? { lat: street.lat, lng: street.lng } : null,
   )
   const locate = useSubmit(async () => {
+    if (!navigator.geolocation) throw new Error('Device location is not available in this browser.')
     const { coords } = await currentPosition()
+    const nearbyCity = await closestServedCity(coords.latitude, coords.longitude)
+    setCity(nearbyCity)
     setPosition({ lat: coords.latitude, lng: coords.longitude })
+    setLines({
+      label: 'Current location',
+      line1: 'Device location',
+      line2: '',
+      pincode: '',
+    })
   })
 
   // The city and the address always travel together, so they can never disagree.
@@ -104,7 +115,7 @@ function AddressForm({ profile }: { profile: Profile }) {
       <Box sx={{ p: 2, borderRadius: 3, bgcolor: 'sunken' }}>
         <Typography role="status">
           {position
-            ? 'Delivery times use your exact location.'
+            ? `Selected ${city} and your exact device location. Add a street address if you want more delivery detail.`
             : `Delivery times are measured from the centre of ${city || 'your city'}.`}
         </Typography>
         {locate.error ? (
@@ -164,9 +175,37 @@ function currentPosition(): Promise<GeolocationPosition> {
   })
 }
 
+async function closestServedCity(lat: number, lng: number): Promise<string> {
+  const { items } = await fetchCities()
+  const nearby = items
+    .filter((city) => city.reference_point)
+    .map((city) => ({
+      name: city.name,
+      distance: distanceKm(lat, lng, city.reference_point!.lat, city.reference_point!.lng),
+    }))
+    .sort((a, b) => a.distance - b.distance)[0]
+
+  if (!nearby || nearby.distance > MAX_CITY_DISTANCE_KM) {
+    throw new Error('Your location is outside Twiggy’s supported cities. Choose a city manually.')
+  }
+  return nearby.name
+}
+
+function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180
+  const dLat = radians(lat2 - lat1)
+  const dLng = radians(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLng / 2) ** 2
+  return 6371.0088 * 2 * Math.asin(Math.sqrt(a))
+}
+
 function locationProblem(error: unknown): string {
   const denied = 1 // GeolocationPositionError.PERMISSION_DENIED
-  return (error as Partial<GeolocationPositionError>).code === denied
-    ? 'Your browser blocked the location. Allow it for this site, or save the address without it.'
-    : 'Your location could not be found. You can save the address without it.'
+  if ((error as Partial<GeolocationPositionError>).code === denied) {
+    return 'Your browser blocked the location. Allow it for this site, or save the address without it.'
+  }
+  if (error instanceof Error && error.message) return error.message
+  return 'Your location could not be found. You can save the address without it.'
 }
