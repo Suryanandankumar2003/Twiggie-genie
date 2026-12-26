@@ -37,6 +37,7 @@ describe('logging in', () => {
     await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'Log in' }))
 
     expect(await screen.findByText('No orders yet')).toBeInTheDocument()
+    expect(await screen.findByText('Welcome back, Asha!')).toBeInTheDocument()
     expect(path()).toBe('/orders')
     expect(backend.sent('POST /api/auth/login')[0].body).toEqual({
       email: 'asha@example.com',
@@ -126,6 +127,7 @@ describe('signing up', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }))
 
     expect(await screen.findByText('Order food by just asking.')).toBeInTheDocument()
+    expect(await screen.findByText('Welcome, Asha!')).toBeInTheDocument()
     expect(path()).toBe('/')
     expect(backend.sent('POST /api/auth/register')[0].body).toEqual({
       name: 'Asha',

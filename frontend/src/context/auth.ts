@@ -5,6 +5,9 @@ import { createRequiredContext } from './createRequiredContext'
 export interface Auth {
   /** null: nobody is logged in. */
   user: Account | null
+  /** One-time greeting after successful sign-in or account creation. */
+  welcome: { kind: 'new' | 'back'; name: string | null } | null
+  clearWelcome: () => void
   /** Why the last session ended, if one did. */
   ended: EndReason | null
   login: (input: LoginInput) => Promise<void>

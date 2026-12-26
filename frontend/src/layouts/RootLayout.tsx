@@ -3,6 +3,7 @@ import OrdersIcon from '@mui/icons-material/ReceiptLongOutlined'
 import RestaurantsIcon from '@mui/icons-material/RestaurantMenuOutlined'
 import CartIcon from '@mui/icons-material/ShoppingBagOutlined'
 import AppBar from '@mui/material/AppBar'
+import Alert from '@mui/material/Alert'
 import Badge from '@mui/material/Badge'
 import BottomNavigation from '@mui/material/BottomNavigation'
 import BottomNavigationAction from '@mui/material/BottomNavigationAction'
@@ -11,6 +12,7 @@ import Button from '@mui/material/Button'
 import Container from '@mui/material/Container'
 import LinearProgress from '@mui/material/LinearProgress'
 import Link from '@mui/material/Link'
+import Snackbar from '@mui/material/Snackbar'
 import Toolbar from '@mui/material/Toolbar'
 import Typography from '@mui/material/Typography'
 import type { ReactNode } from 'react'
@@ -31,7 +33,7 @@ import AccountMenu from './AccountMenu'
 
 /** The frame around every page: top bar, page content, footer, bottom bar on phones. */
 export default function RootLayout() {
-  const { user } = useAuth()
+  const { user, welcome, clearWelcome } = useAuth()
   const { pathname } = useLocation()
   const navigation = useNavigation()
   // The chat fills the screen and scrolls inside itself.
@@ -154,6 +156,17 @@ export default function RootLayout() {
         </Box>
       )}
       <PhoneNavigation pathname={pathname} />
+      <Snackbar
+        open={welcome !== null}
+        autoHideDuration={5000}
+        onClose={clearWelcome}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        <Alert severity="success" variant="filled" onClose={clearWelcome}>
+          {welcome?.kind === 'new' ? 'Welcome' : 'Welcome back'}
+          {welcome?.name ? `, ${welcome.name}` : ''}!
+        </Alert>
+      </Snackbar>
       <ScrollRestoration
         // Every full page load has the key "default". Without the path, a page
         // would open at the scroll position of the one before it.

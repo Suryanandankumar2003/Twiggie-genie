@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import * as authApi from '../api/auth'
 import { endSession, getSessionSnapshot, startSession, subscribeToSession } from '../api/session'
@@ -7,6 +7,7 @@ import { type Auth, AuthContext } from './auth'
 /** Gives components the session kept in api/session.ts, and the ways to change it. */
 export default function AuthProvider({ children }: { children: ReactNode }) {
   const { session, ended } = useSyncExternalStore(subscribeToSession, getSessionSnapshot)
+  const [welcome, setWelcome] = useState<{ kind: 'new' | 'back'; name: string | null } | null>(null)
 
   // The server refuses an expired token anyway. This says so at the right
   // moment instead of at the next click.
@@ -19,9 +20,19 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const auth = useMemo<Auth>(
     () => ({
       user: session?.user ?? null,
+      welcome,
+      clearWelcome: () => setWelcome(null),
       ended,
-      login: async (input) => startSession(await authApi.login(input)),
-      register: async (input) => startSession(await authApi.register(input)),
+      login: async (input) => {
+        const response = await authApi.login(input)
+        startSession(response)
+        setWelcome({ kind: 'back', name: response.user.name })
+      },
+      register: async (input) => {
+        const response = await authApi.register(input)
+        startSession(response)
+        setWelcome({ kind: 'new', name: response.user.name })
+      },
       logout: async () => {
         try {
           await authApi.logout()
@@ -31,7 +42,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         endSession('logged_out')
       },
     }),
-    [session, ended],
+    [session, ended, welcome],
   )
   return <AuthContext value={auth}>{children}</AuthContext>
 }
